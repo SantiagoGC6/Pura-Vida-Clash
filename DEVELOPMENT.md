@@ -150,7 +150,7 @@ bun test ./services/server/src/db.test.ts
 
 ## Deployment
 
-`./scripts/deploy.sh` deploys and initializes your own contract on testnet. `docker compose up` runs the game server.
+`./scripts/deploy.sh` deploys and initializes your own contract on testnet. `pnpm build && pnpm start` runs the game server, serving the built client.
 
 ## Code Style
 
