@@ -1,0 +1,17 @@
+{
+  "name": "@puravidaclash/server",
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --env-file=../../.env --watch src/index.ts",
+    "start": "bun --env-file=../../.env src/index.ts"
+  },
+  "dependencies": {
+    "@puravidaclash/config": "workspace:*",
+    "@puravidaclash/sim": "workspace:*",
+    "@stellar/stellar-sdk": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0"
+  }
+}
