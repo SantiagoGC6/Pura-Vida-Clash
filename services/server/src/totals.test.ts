@@ -15,7 +15,7 @@ describe("clientIp", () => {
   test("with no X-Forwarded-For, X-Real-IP", () => {
     expect(clientIp("127.0.0.1", h({ "x-real-ip": "198.51.100.7" }))).toBe("198.51.100.7");
   });
-  test("a proxy on a private Docker network (Traefik) counts as the proxy", () => {
+  test("a proxy on a private network counts as the proxy", () => {
     for (const peer of ["172.18.0.2", "10.0.0.5", "192.168.1.4", "::ffff:172.20.0.3", "fd00::2"])
       expect(clientIp(peer, h({ "x-forwarded-for": "198.51.100.9" }))).toBe("198.51.100.9");
   });

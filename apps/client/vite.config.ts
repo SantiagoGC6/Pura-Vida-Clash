@@ -9,7 +9,7 @@ try {
   commitHash = execSync("git rev-parse --short HEAD").toString().trim();
   commitDate = execSync("git log -1 --format=%ci").toString().trim().slice(0, 16);
 } catch {
-  // git not available (Docker, CI artifacts, tarballs)
+  // git not available (CI artifacts, tarballs)
 }
 
 const env = loadEnv("development", resolve(__dirname, "../.."), "VITE_");
