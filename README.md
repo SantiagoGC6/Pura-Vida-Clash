@@ -70,6 +70,28 @@ Mercado Central. En todos los modos salen al azar y no se repiten dentro de la p
 Una partida abandonada sin resultado se cancela on-chain (`cancel_match`). Las exhibiciones bot contra bot del lobby no se
 registran.
 
+### Comprobar una partida
+
+1. Lee el registro: `stellar contract invoke --id <CONTRATO> --network testnet --send=no -- get_match --session_id <ID>`.
+2. Descarga la grabación y saca su hash: `curl -s <servidor>/transcript/<roomId> | shasum -a 256`. Tiene que ser igual al
+   `transcript_hash` del registro.
+3. La grabación trae, por ronda, la semilla, la arena (`mapIndex`), el ganador y los inputs de los dos jugadores en cada
+   tick (`buttons`, `aim_x`, `aim_y`). Reprodúcela con el motor (`services/engine`) y los ganadores de cada ronda tienen
+   que dar el marcador registrado.
+
+## API del servidor
+
+| Ruta | Qué devuelve |
+|---|---|
+| `GET /api/matches` | Historial reciente |
+| `GET /api/matches/:id/status` | Estado on-chain: `none`, `pending`, `recorded` o `failed`, con los hashes de las transacciones |
+| `GET /api/matches/:id/detail` | Partida completa, contrato y Game Hub |
+| `GET /api/leaderboard` | Tabla de ELO de clasificadas |
+| `GET /api/status` | Salas, partidas activas, jugadores conectados y si el registro on-chain está activo |
+| `GET /transcript/:roomId` | Grabación de la partida |
+| `GET /rooms` | Salas públicas abiertas |
+| `/ws` | WebSocket del juego |
+
 ## Desplegar tu propio contrato
 
 ```bash
@@ -83,8 +105,13 @@ Copia en `.env` el `PURAVIDACLASH_CONTRACT`, el `VITE_PURAVIDACLASH_CONTRACT` y 
 ## Desplegar en Vercel
 
 `vercel.json` define dos servicios: `server` (contenedor con el `Dockerfile`: API, WebSocket y SQLite) y `client`
-(Vite). `/ws`, `/api/*`, `/transcript/*`, `/relayer/*` y `/rooms` van al servidor; todo lo demás, al cliente. En el
-proyecto de Vercel define `STELLAR_ADMIN_SECRET` y las `VITE_*` de `.env.example`.
+(Vite). `/ws`, `/api/*`, `/transcript/*`, `/relayer/*` y `/rooms` van al servidor; todo lo demás, al cliente.
+
+En el proyecto de Vercel define `STELLAR_ADMIN_SECRET`, `VITE_ACCOUNT_WASM_HASH` y `VITE_WEBAUTHN_VERIFIER` (valores en
+`.env.example`). El contenedor no guarda disco: si se reinicia, el historial y el ELO del servidor empiezan de cero; lo
+registrado en Stellar se mantiene.
+
+Sin Vercel: `pnpm build && pnpm start` levanta el servidor en `:3000` sirviendo también el cliente.
 
 ## Estructura
 
@@ -98,7 +125,13 @@ proyecto de Vercel define `STELLAR_ADMIN_SECRET` y las `VITE_*` de `.env.example
 | `apps/client` | Cliente Phaser, lobby (`ui/`, `styles/`) y wallet passkey |
 | `tools/gen_assets.py` | Genera todos los sprites y el audio |
 
-Tests: `pnpm test` y `pnpm test:rust` (motor y contrato).
+| Comando | Qué hace |
+|---|---|
+| `pnpm test` | Pruebas de la simulación, el servidor y el cliente |
+| `pnpm test:rust` | Pruebas del motor y del contrato |
+| `pnpm typecheck` / `pnpm lint` / `pnpm format` | Tipos, lint y formato |
+| `pnpm build:wasm` | Recompila el motor a WASM (hazlo si tocas `services/engine`) |
+| `pnpm build` | WASM + cliente |
 
 ## Límites conocidos
 
