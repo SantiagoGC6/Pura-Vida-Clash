@@ -11,7 +11,7 @@
     "@puravidaclash/config": "workspace:*",
     "@puravidaclash/sim": "workspace:*",
     "@stellar/stellar-sdk": "^14.5.0",
-    "phaser": "^3.87.0",
+    "phaser": "^4.2.1",
     "smart-account-kit": "^0.2.9"
   },
   "devDependencies": {

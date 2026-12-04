@@ -49,13 +49,13 @@ importers:
         version: link:../../packages/sim
       '@stellar/stellar-sdk':
         specifier: ^14.5.0
-        version: 14.5.0
+        version: 14.5.0(debug@4.4.3)
       phaser:
-        specifier: ^3.87.0
-        version: 3.90.0
+        specifier: ^4.2.1
+        version: 4.2.1
       smart-account-kit:
         specifier: ^0.2.9
-        version: 0.2.9(@stellar/stellar-sdk@14.5.0)
+        version: 0.2.9(@stellar/stellar-sdk@14.5.0(debug@4.4.3))
     devDependencies:
       typescript:
         specifier: ^5.7.0
@@ -85,7 +85,7 @@ importers:
         version: link:../../packages/sim
       '@stellar/stellar-sdk':
         specifier: ^15.1.0
-        version: 15.1.0
+        version: 15.1.0(debug@4.4.3)
     devDependencies:
       '@types/bun':
         specifier: ^1.2.0
@@ -1312,8 +1312,8 @@ packages:
     resolution: {integrity: sha512-ojmeN0qd+y0jszEtoY48r0Peq5dwMEkIlCOu6Q5f41lfkswXuKtYrhgoTpLnyIcHm24Uhqx+5Tqm2InSwLhE6Q==}
     engines: {node: '>=8'}
 
-  phaser@3.90.0:
-    resolution: {integrity: sha512-/cziz/5ZIn02uDkC9RzN8VF9x3Gs3XdFFf9nkiMEQT3p7hQlWuyjy4QWosU802qqno2YSLn2BfqwOKLv/sSVfQ==}
+  phaser@4.2.1:
+    resolution: {integrity: sha512-WUNwCPJpdjvZiuT6SgCfYVW8Qw/3j0jJ4ws7P2QkhFLFu74sbGuyHJcbFueGkY/AYO4Pi47bNQXn1OCJeLX//w==}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -1921,10 +1921,10 @@ snapshots:
       buffer: 6.0.3
       sha.js: 2.4.12
 
-  '@stellar/stellar-sdk@14.5.0':
+  '@stellar/stellar-sdk@14.5.0(debug@4.4.3)':
     dependencies:
       '@stellar/stellar-base': 14.0.4
-      axios: 1.13.5
+      axios: 1.13.5(debug@4.4.3)
       bignumber.js: 9.3.1
       commander: 14.0.3
       eventsource: 2.0.2
@@ -1935,10 +1935,10 @@ snapshots:
     transitivePeerDependencies:
       - debug
 
-  '@stellar/stellar-sdk@15.1.0':
+  '@stellar/stellar-sdk@15.1.0(debug@4.4.3)':
     dependencies:
       '@stellar/stellar-base': 15.0.0
-      axios: 1.15.0
+      axios: 1.15.0(debug@4.4.3)
       bignumber.js: 9.3.1
       commander: 14.0.3
       eventsource: 2.0.2
@@ -2087,17 +2087,17 @@ snapshots:
     dependencies:
       possible-typed-array-names: 1.1.0
 
-  axios@1.13.5:
+  axios@1.13.5(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.15.11
+      follow-redirects: 1.15.11(debug@4.4.3)
       form-data: 4.0.5
       proxy-from-env: 1.1.0
     transitivePeerDependencies:
       - debug
 
-  axios@1.15.0:
+  axios@1.15.0(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.15.11
+      follow-redirects: 1.15.11(debug@4.4.3)
       form-data: 4.0.5
       proxy-from-env: 2.1.0
     transitivePeerDependencies:
@@ -2365,7 +2365,9 @@ snapshots:
 
   flatted@3.4.2: {}
 
-  follow-redirects@1.15.11: {}
+  follow-redirects@1.15.11(debug@4.4.3):
+    optionalDependencies:
+      debug: 4.4.3
 
   for-each@0.3.5:
     dependencies:
@@ -2789,7 +2791,7 @@ snapshots:
 
   path-key@3.1.1: {}
 
-  phaser@3.90.0:
+  phaser@4.2.1:
     dependencies:
       eventemitter3: 5.0.4
 
@@ -2930,17 +2932,17 @@ snapshots:
 
   slash@5.1.0: {}
 
-  smart-account-kit-bindings@0.1.1(@stellar/stellar-sdk@14.5.0):
+  smart-account-kit-bindings@0.1.1(@stellar/stellar-sdk@14.5.0(debug@4.4.3)):
     dependencies:
-      '@stellar/stellar-sdk': 14.5.0
+      '@stellar/stellar-sdk': 14.5.0(debug@4.4.3)
       buffer: 6.0.3
 
-  smart-account-kit@0.2.9(@stellar/stellar-sdk@14.5.0):
+  smart-account-kit@0.2.9(@stellar/stellar-sdk@14.5.0(debug@4.4.3)):
     dependencies:
       '@simplewebauthn/browser': 13.2.2
-      '@stellar/stellar-sdk': 14.5.0
+      '@stellar/stellar-sdk': 14.5.0(debug@4.4.3)
       base64url: 3.0.1
-      smart-account-kit-bindings: 0.1.1(@stellar/stellar-sdk@14.5.0)
+      smart-account-kit-bindings: 0.1.1(@stellar/stellar-sdk@14.5.0(debug@4.4.3))
 
   smol-toml@1.6.0: {}
 
