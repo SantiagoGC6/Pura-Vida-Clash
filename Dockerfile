@@ -17,8 +17,8 @@ COPY packages/config packages/config
 COPY apps/client apps/client
 COPY services/server services/server
 
-# Copy pre-built WASM pkg (built locally via: cd services/prover/wasm && wasm-pack build --target web)
-COPY services/prover/wasm/pkg services/prover/wasm/pkg
+# Copy pre-built WASM pkg (built locally via: cd services/engine/wasm && wasm-pack build --target web)
+COPY services/engine/wasm/pkg services/engine/wasm/pkg
 
 # Build client
 RUN cd apps/client && bun run build
@@ -41,8 +41,8 @@ COPY --from=builder --chown=bun:bun /app/packages/config packages/config
 # Copy server source
 COPY --from=builder --chown=bun:bun /app/services/server services/server
 
-# Copy WASM pkg (server loads from services/prover/wasm/pkg/)
-COPY --from=builder --chown=bun:bun /app/services/prover/wasm/pkg services/prover/wasm/pkg
+# Copy WASM pkg (server loads from services/engine/wasm/pkg/)
+COPY --from=builder --chown=bun:bun /app/services/engine/wasm/pkg services/engine/wasm/pkg
 
 # NOTE: vite builds the client directly into ../../services/server/public
 # (see apps/client/vite.config.ts), so the COPY of services/server above

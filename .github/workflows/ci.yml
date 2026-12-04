@@ -36,8 +36,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            services/prover/wasm/target
-          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('services/prover/wasm/Cargo.lock', 'services/prover/core/Cargo.toml', 'services/prover/wasm/Cargo.toml') }}
+            services/engine/wasm/target
+          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('services/engine/wasm/Cargo.lock', 'services/engine/core/Cargo.toml', 'services/engine/wasm/Cargo.toml') }}
           restore-keys: cargo-wasm-${{ runner.os }}-
 
       - name: Install wasm-pack
@@ -95,8 +95,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            services/prover/wasm/target
-          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('services/prover/wasm/Cargo.lock', 'services/prover/core/Cargo.toml', 'services/prover/wasm/Cargo.toml') }}
+            services/engine/wasm/target
+          key: cargo-wasm-${{ runner.os }}-${{ hashFiles('services/engine/wasm/Cargo.lock', 'services/engine/core/Cargo.toml', 'services/engine/wasm/Cargo.toml') }}
           restore-keys: cargo-wasm-${{ runner.os }}-
 
       - name: Install wasm-pack
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: services/prover
+        working-directory: services/engine
     steps:
       - uses: actions/checkout@v4
 
@@ -147,8 +147,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            services/prover/target
-          key: cargo-rust-${{ runner.os }}-${{ hashFiles('services/prover/Cargo.lock', 'services/prover/**/Cargo.toml') }}
+            services/engine/target
+            contracts/puravidaclash/target
+          key: cargo-rust-${{ runner.os }}-${{ hashFiles('services/engine/**/Cargo.toml', 'contracts/puravidaclash/Cargo.toml') }}
           restore-keys: cargo-rust-${{ runner.os }}-
 
       - name: Test
@@ -159,3 +160,11 @@ jobs:
 
       - name: Format check
         run: cargo fmt --check
+
+      - name: Contract tests
+        working-directory: contracts/puravidaclash
+        run: cargo test
+
+      - name: Contract clippy
+        working-directory: contracts/puravidaclash
+        run: cargo clippy --all-targets -- -D warnings

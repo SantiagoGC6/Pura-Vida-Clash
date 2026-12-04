@@ -13,23 +13,18 @@ playwright-report/
 target/
 
 # WASM source build artifacts (Rust target dir, not the pkg output)
-# The wasm-pack output at services/prover/wasm/pkg/ IS tracked — see that
+# The wasm-pack output at services/engine/wasm/pkg/ IS tracked — see that
 # dir's own .gitignore (empty, all artifacts kept) — so deploy-from-git
 # can ship it without needing wasm-pack on the box. Rebuild via:
-#   cd services/prover/wasm && wasm-pack build --target web
-# before pushing if you changed prover Rust source.
+#   cd services/engine/wasm && wasm-pack build --target web
+# before pushing if you changed the engine Rust source.
 
 # Environment (secrets)
 .env
 .env.local
 
-# Prover artifacts
-proof_artifacts.json
-services/prover/proof_artifacts.json
+# Local transcripts
 test-transcript.json
-services/prover/test_combat.json
-services/prover/test_short.json
-services/prover/bench-noir/
 
 # Soroban
 contracts/puravidaclash/test_snapshots/

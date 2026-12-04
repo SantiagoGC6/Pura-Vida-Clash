@@ -4,12 +4,10 @@ target
 .env
 .env.local
 contracts
-services/prover/core
-services/prover/guest
-services/prover/chunk-guest
-services/prover/match-guest
-services/prover/host
-services/prover/target
+services/engine/core
+services/engine/target
+services/engine/wasm/src
+services/engine/wasm/target
 apps/client/dist
 apps/client/node_modules
 services/server/node_modules
