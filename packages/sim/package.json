@@ -1,0 +1,16 @@
+{
+  "name": "@puravidaclash/sim",
+  "version": "0.0.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.0",
+    "sharp": "^0.34.5"
+  }
+}
