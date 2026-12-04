@@ -33,15 +33,6 @@ para **verificar**, no para ocultar información.
 
 No hay apuestas, tokens ni NFT.
 
-### Estado
-
-| Parte | Estado |
-|---|---|
-| Juego casual y bots | ✅ Funciona |
-| Prueba STARK local de dos rondas | ✅ Generada y verificada |
-| Contrato en testnet | ✅ Desplegado e inicializado |
-| Prueba Groth16 y `settle_match` on-chain | ⏳ Sin probar |
-| Ranked con wallet de principio a fin | ⏳ Sin probar |
 
 Contrato (Stellar testnet):
 [`CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM`](https://stellar.expert/explorer/testnet/contract/CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM)
