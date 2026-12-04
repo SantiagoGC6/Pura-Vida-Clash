@@ -40,7 +40,7 @@ export interface LeaderboardEntry {
 
 // ── Database init ─────────────────────────────────────────
 
-const DATA_DIR = join(dirname(import.meta.dir), "data");
+const DATA_DIR = process.env.DATA_DIR || join(dirname(import.meta.dir), "data");
 mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new Database(join(DATA_DIR, "puravidaclash.db"));
