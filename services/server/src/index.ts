@@ -4,8 +4,7 @@ import { TournamentRoom } from "./TournamentRoom";
 import { clientIp, clientKey, parseTally, readCapped, ReportLimiter } from "./totals";
 import type { ClientMessage, RoomInfo, GameMode, InputMessage } from "./protocol";
 import { generateJoinCode, validateTournamentConfig, validatePartialTournamentConfig } from "./protocol";
-import { startMatchOnChain, extendContractTtls } from "./stellar";
-import { proveMatch, isWorkerOnline, getPendingProofCount, type ProofArtifacts } from "./prover";
+import { extendContractTtls, onChainEnabled } from "./stellar";
 import {
   updateElo,
   getCasualElo,
@@ -14,17 +13,12 @@ import {
   addTally,
   getTotals,
   insertMatch,
-  updateProofStatus,
   generateMatchId,
   updateStartTxHash,
-  updateProofTimestamps,
   updateMatchStartTime,
   updateWalletVerified,
   saveTranscript,
   getTranscriptByRoomId,
-  saveProverTranscript,
-  updateBoundlessRequestId,
-  updateBoundlessTxHash,
   markBotVsBot,
   pruneBotVsBotTranscripts,
   backupDatabase,
@@ -39,13 +33,12 @@ import { BotLobbyManager } from "./BotLobbyManager";
 import { isValidUsername } from "./validation";
 import { createLogger } from "./logger";
 import { allSockets, lobbySockets, rooms, tournaments } from "./state";
-import { autoSettleMatch, pinTranscriptToIPFS } from "./settlement";
+import { closeMatchOnChain, openMatchOnChain, pinTranscriptToIPFS, transcriptHash } from "./onchain";
 import { ALLOWED_ORIGIN, corsHeaders } from "./http/cors";
 import { handleMatches } from "./http/matches";
 import { handleRelayer } from "./http/relayer";
 import { serveStatic } from "./http/static";
 import { handleWallet } from "./http/wallet";
-import { handleWorker } from "./http/worker";
 
 const log = createLogger("server");
 
@@ -56,16 +49,10 @@ const SERVER_START_TIME = Date.now();
   const features: string[] = [];
   const warnings: string[] = [];
 
-  if (process.env.STELLAR_ADMIN_SECRET) {
-    features.push("on-chain settlement (start_match + auto-settle)");
+  if (onChainEnabled()) {
+    features.push("on-chain match records (start_match + finish_match)");
   } else {
-    warnings.push("STELLAR_ADMIN_SECRET not set — on-chain features disabled");
-  }
-
-  if (process.env.WORKER_API_KEY) {
-    features.push("remote proof worker API");
-  } else {
-    warnings.push("WORKER_API_KEY not set — remote proof worker disabled");
+    warnings.push("STELLAR_ADMIN_SECRET or PURAVIDACLASH_CONTRACT not set — matches are not recorded on-chain");
   }
 
   if (process.env.CORS_ORIGIN && process.env.CORS_ORIGIN !== "*") {
@@ -181,11 +168,13 @@ function returnToLobby(
       winner,
       scores,
       timestamp: Date.now(),
-      proofStatus: mode === "ranked" ? "pending" : "none",
+      chainStatus: "none",
       roomId,
       mode,
       startTxHash: room?.startTxHash || undefined,
     };
+
+    if (room) record.transcriptHash = Buffer.from(transcriptHash(room.getFullTranscript())).toString("hex");
 
     // Set match start time from room
     if (room) {
@@ -195,34 +184,6 @@ function returnToLobby(
     // Store wallet verification status
     record.wallet1Verified = !!sockets[0]?.data.walletVerified;
     record.wallet2Verified = !!sockets[1]?.data.walletVerified;
-
-    // Trigger proving for ranked matches (never bots), only if match completed naturally (2 winning rounds)
-    const rw = room?.roundWinsSnapshot;
-    const hasFullResult = rw && (rw[0] >= 2 || rw[1] >= 2);
-    if (mode === "ranked" && !room?.isBotMatch && room && hasFullResult) {
-      record.proofStatus = "proving";
-      const transcript = room.getTranscript();
-      const proofRequestedAt = Date.now();
-      const onProofResult = (artifacts: ProofArtifacts | null, source?: string) => {
-        if (artifacts) {
-          updateProofTimestamps(matchId, proofRequestedAt, Date.now(), source || "unknown");
-          updateProofStatus(matchId, "verified", artifacts);
-          if (artifacts.boundlessRequestId) {
-            updateBoundlessRequestId(matchId, artifacts.boundlessRequestId);
-          }
-          autoSettleMatch(matchId, sessionId, artifacts);
-        } else {
-          updateProofStatus(matchId, "pending");
-        }
-      };
-      proveMatch(
-        matchId,
-        transcript,
-        onProofResult,
-        (requestId) => updateBoundlessRequestId(matchId, requestId),
-        (txHash) => updateBoundlessTxHash(matchId, txHash),
-      );
-    }
 
     insertMatch(record);
 
@@ -238,10 +199,8 @@ function returnToLobby(
       saveTranscript(matchId, fullTranscript);
       // Pin to IPFS for immutable data availability (async, non-blocking)
       void pinTranscriptToIPFS(matchId, fullTranscript);
-      // Save prover-format transcript for reprove (config + winning rounds only)
-      if (mode === "ranked" && !room.isBotMatch) {
-        saveProverTranscript(matchId, room.getTranscript());
-      }
+      // Close the on-chain record with the result and the transcript hash
+      void closeMatchOnChain(matchId, room, winner, scores, transcriptHash(fullTranscript));
     }
 
     // Store timeline fields that insertMatch doesn't cover
@@ -268,7 +227,7 @@ function returnToLobby(
   broadcastLobby();
 }
 
-/** Register match on-chain when gameplay starts (before any rounds). */
+/** Write a draft record and open the match on-chain when gameplay starts. */
 function onMatchStarted(room: GameRoom) {
   // Generate matchId now and write a draft record so a crash mid-match leaves a trace.
   if (!room.matchRecordId && room.playerCount === 2) {
@@ -290,22 +249,8 @@ function onMatchStarted(room: GameRoom) {
     );
   }
 
-  if (room.mode !== "ranked" || room.isBotMatch) return;
-  const [w1, w2] = room.walletAddresses;
-  if (!w1 || !w2 || !process.env.STELLAR_ADMIN_SECRET) return;
-  const seedBytes = new Uint8Array(4);
-  new DataView(seedBytes.buffer).setUint32(0, room.currentSeed, true);
-  const seedCommit = new Uint8Array(new Bun.CryptoHasher("sha256").update(seedBytes).digest());
-  startMatchOnChain(room.sessionId, w1, w2, seedCommit)
-    .then((hash) => {
-      if (!hash) return;
-      room.startTxHash = hash;
-      // If match already ended and DB record exists, update directly (race fix)
-      if (room.matchRecordId) {
-        updateStartTxHash(room.matchRecordId, hash);
-      }
-    })
-    .catch(() => {});
+  // Open the on-chain record for every match (casual, ranked and against the bot)
+  openMatchOnChain(room);
 }
 
 function cleanupRoom(roomId: string) {
@@ -541,7 +486,7 @@ const server = Bun.serve<SocketData>({
       return Response.json(getLeaderboard(), { headers: corsHeaders });
     }
 
-    for (const handle of [handleMatches, handleWallet, handleWorker]) {
+    for (const handle of [handleMatches, handleWallet]) {
       const res = await handle(req, url);
       if (res) return res;
     }
@@ -559,8 +504,7 @@ const server = Bun.serve<SocketData>({
           activeTournaments: [...tournaments.values()].filter((t) => t.status !== "ended").length,
           lobbyClients: lobbySockets.size,
           totalClients: allSockets.size,
-          pendingProofs: getPendingProofCount(),
-          workerOnline: isWorkerOnline(),
+          onChain: onChainEnabled(),
         },
         { headers: corsHeaders },
       );
@@ -1128,7 +1072,7 @@ function spawnBotVsBotMatch() {
       winner,
       scores,
       timestamp: Date.now(),
-      proofStatus: "none",
+      chainStatus: "none",
       roomId: rid,
       mode,
       matchStartTime: room.matchStartTime,

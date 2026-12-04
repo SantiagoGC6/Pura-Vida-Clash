@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { MAP_POOL } from "@puravidaclash/sim";
-import { WasmState, initSync } from "../../../prover/wasm/pkg/puravidaclash_wasm.js";
+import { WasmState, initSync } from "../../../engine/wasm/pkg/puravidaclash_wasm.js";
 import { buildNavGraph, macroButtons, platformUnder } from "./NavGraph";
 import { botThink, createBotState, BOT_LEVELS, isBotLevel, skillFor } from "../BotAI";
 
@@ -24,7 +24,7 @@ if (!CHILD) {
     expect(r.exitCode).toBe(0);
   }, 120_000);
 } else {
-  initSync({ module: readFileSync(resolve(import.meta.dir, "../../../prover/wasm/pkg/puravidaclash_wasm_bg.wasm")) });
+  initSync({ module: readFileSync(resolve(import.meta.dir, "../../../engine/wasm/pkg/puravidaclash_wasm_bg.wasm")) });
   runAll();
 }
 
