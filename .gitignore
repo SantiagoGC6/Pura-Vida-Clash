@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Playwright
+test-results/
+playwright-report/
+
+# Rust
+target/
+
+# WASM source build artifacts (Rust target dir, not the pkg output)
+# The wasm-pack output at services/prover/wasm/pkg/ IS tracked — see that
+# dir's own .gitignore (empty, all artifacts kept) — so deploy-from-git
+# can ship it without needing wasm-pack on the box. Rebuild via:
+#   cd services/prover/wasm && wasm-pack build --target web
+# before pushing if you changed prover Rust source.
+
+# Environment (secrets)
+.env
+.env.local
+
+# Prover artifacts
+proof_artifacts.json
+services/prover/proof_artifacts.json
+test-transcript.json
+services/prover/test_combat.json
+services/prover/test_short.json
+services/prover/bench-noir/
+
+# Soroban
+contracts/puravidaclash/test_snapshots/
+.soroban/
+
+# Local TLS certs
+apps/client/certs/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+*.log
+
+# Local SQLite databases (real data lives in services/server/data/ on servers)
+*.db
+
+# Dev artifacts (local only)
+initial.json
+new-test-transcript.json
+assets/
+scripts/process-guns.ts
+plan.md
+claude-audit.md
+codex-audit.md
+services/server/data/
+CLAUDE.md
+services/server/public/
