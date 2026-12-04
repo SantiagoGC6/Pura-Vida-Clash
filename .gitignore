@@ -20,7 +20,6 @@ target/
 # before pushing if you changed the engine Rust source.
 
 # Environment (secrets)
-.env
 .env.local
 
 # Local transcripts

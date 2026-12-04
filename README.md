@@ -35,6 +35,10 @@ Contrato (Stellar testnet):
 
 Requisitos: Bun, pnpm, Rust, wasm-pack y `rustup target add wasm32-unknown-unknown`.
 
+El `.env` está en el repo **a propósito**: al clonar ya trae el contrato y la llave admin de testnet, así que tus partidas
+se registran en Stellar sin configurar nada. Es una cuenta de testnet sin fondos reales que no se usa para nada más; no
+pongas ahí llaves de mainnet.
+
 ```bash
 pnpm install
 pnpm build:wasm
@@ -99,8 +103,9 @@ stellar keys generate puravidaclash --network testnet --fund
 STELLAR_SOURCE=puravidaclash ./scripts/deploy.sh   # compila, despliega e inicializa; imprime las variables para .env
 ```
 
-Copia en `.env` el `PURAVIDACLASH_CONTRACT`, el `VITE_PURAVIDACLASH_CONTRACT` y `STELLAR_ADMIN_SECRET`
-(`stellar keys show puravidaclash`). Sin esas variables el juego funciona completo, solo que no escribe en la blockchain.
+Para usar tu propio contrato, reemplaza en `.env` el `PURAVIDACLASH_CONTRACT`, el `VITE_PURAVIDACLASH_CONTRACT` y
+`STELLAR_ADMIN_SECRET` (`stellar keys show puravidaclash`). Sin esas variables el juego funciona completo, solo que no
+escribe en la blockchain.
 
 ## Desplegar en Vercel
 
