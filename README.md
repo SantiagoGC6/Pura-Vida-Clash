@@ -6,38 +6,30 @@
 
 **Pura Vida Clash es un juego online de duelos 1 contra 1**: dos animales de Costa Rica
 (perezoso, tucán, pizote o danta) saltan entre plataformas, recogen armas y se disparan hasta que queda uno. Se juega en el
-navegador, contra otra persona o contra un bot.
+navegador, contra otra persona o contra un bot con cuatro niveles de dificultad.
 
-Lo distinto está en el final de cada partida ranked: en vez de confiar en que el servidor diga
-quién ganó, se genera una **prueba de conocimiento cero (ZK)** de que ese ganador sale de
-simular la partida con las reglas del juego, y un contrato inteligente en **Stellar** está
-diseñado para verificarla antes de aceptar el resultado.
-
-### ¿Por qué ZK y Stellar?
-
-Una partida son miles de pasos de simulación: ejecutarlos dentro de la blockchain sería
-inviable. Con ZK se calculan fuera y on-chain solo se verifica una prueba pequeña. Aquí sirve
-para **verificar**, no para ocultar información.
+**Cada partida queda registrada en Stellar**, también las casuales y las que juegas contra el bot. Cuando empieza, el
+servidor la abre en un contrato Soroban. Cuando termina, la cierra con el ganador, el marcador y el hash SHA-256 de la
+grabación completa de la partida. Cualquiera puede descargar esa grabación, reproducirla con el motor abierto del juego y
+comparar su hash con el que está en la blockchain.
 
 | Dónde | Qué ocurre |
 |---|---|
 | Navegador | Gráficos, controles y predicción local |
-| Servidor | Simula la partida, graba los inputs; guarda ELO, historial y torneos |
-| RISC Zero | Reproduce la partida y genera la prueba |
-| Stellar | Registra la partida, verifica la prueba y anota el ganador |
+| Servidor | Simula la partida a 60 Hz, graba los inputs; guarda ELO, historial y torneos |
+| Stellar | Guarda cada partida: jugadores, marcador, ganador y hash de la grabación |
+| Game Hub | Recibe las partidas clasificadas entre dos wallets |
 
 ### Modos
 
-- **Casual**: gratis, sin wallet ni blockchain. Al mejor de 5.
-- **Clasificada**: con wallet, prueba ZK y liquidación en Stellar. Al mejor de 3.
+- **Casual**: sin wallet. Al mejor de 5. Se registra en Stellar igual.
+- **Clasificada**: con wallet passkey y ELO. Al mejor de 3. Además se reporta al Game Hub de Stellar.
+- **Contra el bot**: Fácil, Normal, Difícil o Super difícil. También se registra.
 
 No hay apuestas, tokens ni NFT.
 
-
 Contrato (Stellar testnet):
-[`CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM`](https://stellar.expert/explorer/testnet/contract/CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM)
-
-
+[`CBWMIUFQV77CEXUUGYEUM6GEH66VIMERAFDJR4BIPPOIYWCHQNPXFGVT`](https://stellar.expert/explorer/testnet/contract/CBWMIUFQV77CEXUUGYEUM6GEH66VIMERAFDJR4BIPPOIYWCHQNPXFGVT)
 
 ## Jugar
 
@@ -50,9 +42,9 @@ pnpm dev:server   # terminal 1, :3000
 pnpm dev:client   # terminal 2, :5173
 ```
 
-Abre dos pestañas, o crea una sala y pulsa **Jugar contra bot**. WASD/flechas, ratón para apuntar,
-Espacio/Shift para disparar. Rondas de 30 s (casual al mejor de 5, ranked al mejor de 3), 1 vida, 100 HP, doble salto, salto de
-pared, pisotón y muerte súbita a los 20 s. Primera vez: hay tutorial.
+Abre dos pestañas, o crea una sala, elige la dificultad y pulsa **Jugar contra bot**. WASD/flechas, ratón para apuntar,
+Espacio/Shift para disparar. Rondas de 30 s, 1 vida, 100 HP, doble salto, salto de pared, pisotón y muerte súbita a
+los 20 s. Primera vez: hay tutorial.
 
 | Arma | Rol (nombre en código) | Daño | Munición |
 |---|---|---|---|
@@ -63,56 +55,49 @@ pared, pisotón y muerte súbita a los 20 s. Primera vez: hay tutorial.
 | Cafecito | SMG | 10 | 40 |
 
 Hay 8 arenas: Volcán Arenal, Monteverde, Puentes Colgantes, Tamarindo, Cahuita, Chirripó, Catarata del Toro y
-Mercado Central. En casual y torneos salen al azar y no se repiten dentro de la partida. Clasificada usa siempre Volcán
-Arenal, porque es la única arena que conoce el programa ZK.
+Mercado Central. En todos los modos salen al azar y no se repiten dentro de la partida.
 
-## Cómo se usa el ZK
+## Cómo se registra una partida
 
-1. **Compromiso.** Al empezar, `start_match` guarda `seed_commit = SHA-256(seed)` on-chain.
-2. **Partida.** El servidor (60 Hz) graba los inputs de cada tick.
-3. **Prueba.** El guest de RISC Zero reproduce las **dos rondas ganadas** con la misma simulación
-   Rust en punto fijo que corre, como WASM, en cliente y servidor. Emite un journal de 76 bytes:
-   `winner · round_wins[2] · transcript_hash · seed_commit`.
-4. **Liquidación.** `settle_match(seal, journal)` verifica el Groth16, exige que el `seed_commit`
-   coincida y llama a `end_game` en el Game Hub.
+1. **Inicio.** Al arrancar la partida, el servidor llama `start_match(session_id, modo, jugador1, jugador2, wallets, vs_bot)`.
+   Si es clasificada entre dos wallets, el contrato también llama `start_game` en el Game Hub.
+2. **Partida.** El servidor graba los inputs de cada tick de cada ronda.
+3. **Cierre.** Al terminar llama `finish_match(session_id, ganador, marcador1, marcador2, transcript_hash)`, donde
+   `transcript_hash = SHA-256` del JSON que sirve `GET /transcript/:roomId`. Si estaba en el Game Hub, llama `end_game`.
+4. **Consulta.** `get_match(session_id)` devuelve el registro y `match_count()` cuántas partidas se cerraron. En el
+   historial del juego, cada partida enlaza sus dos transacciones en stellar.expert.
 
-Detalle en [ZK_SETTLEMENT.md](ZK_SETTLEMENT.md) y [TRANSCRIPT.md](TRANSCRIPT.md).
+Una partida abandonada sin resultado se cancela on-chain (`cancel_match`). Las exhibiciones bot contra bot del lobby no se
+registran.
 
-## Probar y desplegar
+Detalle de la grabación en [TRANSCRIPT.md](TRANSCRIPT.md).
+
+## Desplegar tu propio contrato
 
 ```bash
-curl -L https://risczero.com/install | bash && rzup install
-# El host delega en r0vm (lo instala rzup); usa r0vm 3.0.x, igual que el crate
-cd services/prover && cargo build --release -p puravidaclash-host
-cargo run -q -p puravidaclash-core --example gen-transcript -- match > /tmp/t.json
-./target/release/puravidaclash-host /tmp/t.json --local    # STARK local
-./target/release/puravidaclash-host /tmp/t.json            # Groth16 (x86_64 + Docker, o Boundless)
-
 stellar keys generate puravidaclash --network testnet --fund
-STELLAR_SOURCE=puravidaclash ./scripts/deploy.sh           # desde la raíz; imprime las variables para .env
+STELLAR_SOURCE=puravidaclash ./scripts/deploy.sh   # compila, despliega e inicializa; imprime las variables para .env
 ```
 
-Ranked requiere además `STELLAR_ADMIN_SECRET` y las `VITE_*` de `.env.example`. Sin nada de eso,
-el modo casual funciona completo.
+Copia en `.env` el `PURAVIDACLASH_CONTRACT`, el `VITE_PURAVIDACLASH_CONTRACT` y `STELLAR_ADMIN_SECRET`
+(`stellar keys show puravidaclash`). Sin esas variables el juego funciona completo, solo que no escribe en la blockchain.
 
 ## Estructura
 
 | Ruta | Qué es |
 |---|---|
-| `services/prover/core` | Simulación determinista i32 (fuente de verdad) |
-| `services/prover/{wasm,guest,host}` | Build WASM, guest zkVM, prover |
-| `contracts/puravidaclash` | Contrato Soroban |
+| `services/engine/core` | Simulación determinista en punto fijo i32 (fuente de verdad) |
+| `services/engine/wasm` | La misma simulación compilada a WASM para cliente y servidor |
+| `contracts/puravidaclash` | Contrato Soroban: registro de partidas |
 | `packages/config` | Red, contratos, personajes y armas (compartido cliente/servidor) |
-| `services/server` | Servidor Bun: WebSocket en `index.ts`, rutas HTTP en `http/`, liquidación en `settlement.ts`, estado en `state.ts` |
+| `services/server` | Servidor Bun: WebSocket en `index.ts`, rutas HTTP en `http/`, registro on-chain en `onchain.ts`, bot en `BotAI.ts` y `bot/` |
 | `apps/client` | Cliente Phaser, lobby (`ui/`, `styles/`) y wallet passkey |
 | `tools/gen_assets.py` | Genera todos los sprites y el audio |
 
-Tests: `pnpm test`, `cargo test -p puravidaclash-core` (en `services/prover`), `cargo test` (en `contracts/puravidaclash`).
+Tests: `pnpm test` y `pnpm test:rust` (motor y contrato).
 
-## Límites conocidos (heredados)
+## Límites conocidos
 
-- El servidor genera la semilla y graba los inputs: el ZK prueba que la simulación es correcta para
-  esos inputs, no que los jugadores los hayan firmado.
-- El guest no exige que las dos rondas sean distintas entre sí.
-- `start_match` solo lo llama el admin. Ranked usa un único mapa.
-
+- El servidor genera la semilla, graba los inputs y firma los registros: la blockchain guarda lo que el servidor reporta
+  y permite auditarlo, pero los jugadores no firman sus inputs.
+- Cada registro cuesta una transacción de testnet al admin; en mainnet habría que pagar comisiones por partida.
