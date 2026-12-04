@@ -1,10 +1,16 @@
 #![cfg(test)]
 
 use super::*;
-use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env};
+use soroban_sdk::testutils::{Address as _, Events};
+use soroban_sdk::{contract, contractimpl, contracttype, Address, BytesN, Env, String};
 
-// ── Mock Game Hub ──────────────────────────────────────────────
+// ── Mock Game Hub (counts calls) ───────────────────────────────
+
+#[contracttype]
+enum HubKey {
+    Started,
+    Ended,
+}
 
 #[contract]
 pub struct MockGameHub;
@@ -12,7 +18,7 @@ pub struct MockGameHub;
 #[contractimpl]
 impl MockGameHub {
     pub fn start_game(
-        _env: Env,
+        env: Env,
         _game_id: Address,
         _session_id: u32,
         _player1: Address,
@@ -20,371 +26,262 @@ impl MockGameHub {
         _player1_points: i128,
         _player2_points: i128,
     ) {
-        // no-op stub
+        let n: u32 = env.storage().instance().get(&HubKey::Started).unwrap_or(0);
+        env.storage().instance().set(&HubKey::Started, &(n + 1));
     }
-    pub fn end_game(_env: Env, _session_id: u32, _player1_won: bool) {
-        // no-op stub
+    pub fn end_game(env: Env, _session_id: u32, _player1_won: bool) {
+        let n: u32 = env.storage().instance().get(&HubKey::Ended).unwrap_or(0);
+        env.storage().instance().set(&HubKey::Ended, &(n + 1));
     }
-}
-
-// ── Mock Verifier (always passes) ──────────────────────────────
-
-#[contract]
-pub struct MockVerifier;
-
-#[contractimpl]
-impl MockVerifier {
-    pub fn verify(_env: Env, _seal: Bytes, _image_id: BytesN<32>, _journal: BytesN<32>) {
-        // no-op — always passes
+    pub fn counts(env: Env) -> (u32, u32) {
+        (
+            env.storage().instance().get(&HubKey::Started).unwrap_or(0),
+            env.storage().instance().get(&HubKey::Ended).unwrap_or(0),
+        )
     }
 }
-
-// ── Mock Verifier that panics (always rejects) ─────────────────
 
 // ── Helpers ────────────────────────────────────────────────────
 
-fn setup(env: &Env) -> (Address, Address, Address, Address, BytesN<32>) {
+fn init(env: &Env) -> (PuraVidaClashContractClient<'_>, MockGameHubClient<'_>, Address) {
+    env.mock_all_auths();
     let contract_id = env.register(PuraVidaClashContract, ());
+    let hub_id = env.register(MockGameHub, ());
     let admin = Address::generate(env);
-    let game_hub = env.register(MockGameHub, ());
-    let verifier = env.register(MockVerifier, ());
-    let image_id = BytesN::from_array(env, &[0xAA; 32]);
-
-    (contract_id, admin, game_hub, verifier, image_id)
-}
-
-fn init<'a>(env: &'a Env) -> (PuraVidaClashContractClient<'a>, Address, Address, BytesN<32>) {
-    let (contract_id, admin, game_hub, verifier, image_id) = setup(env);
     let client = PuraVidaClashContractClient::new(env, &contract_id);
-    client.initialize(&admin, &game_hub, &verifier, &image_id);
-    (client, admin, contract_id, image_id)
+    client.initialize(&admin, &hub_id);
+    (client, MockGameHubClient::new(env, &hub_id), admin)
 }
 
-/// Build a valid 76-byte journal: winner=0, seed_commit=given bytes.
-fn make_journal(env: &Env, winner: i32, seed_commit: &[u8; 32]) -> Bytes {
-    let mut journal_bytes = [0u8; 76];
-    let w = winner as u32;
-    journal_bytes[0] = (w & 0xFF) as u8;
-    journal_bytes[1] = ((w >> 8) & 0xFF) as u8;
-    journal_bytes[2] = ((w >> 16) & 0xFF) as u8;
-    journal_bytes[3] = ((w >> 24) & 0xFF) as u8;
-    // scores at 4..12 (leave zero)
-    // transcript_hash at 12..44 (leave zero)
-    for i in 0..32 {
-        journal_bytes[44 + i] = seed_commit[i];
-    }
-    Bytes::from_slice(env, &journal_bytes)
+fn s(env: &Env, v: &str) -> String {
+    String::from_str(env, v)
+}
+
+fn hash(env: &Env, b: u8) -> BytesN<32> {
+    BytesN::from_array(env, &[b; 32])
 }
 
 // ── Tests ──────────────────────────────────────────────────────
 
 #[test]
-fn test_initialize() {
+fn casual_match_is_recorded_without_wallets() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (contract_id, admin, game_hub, verifier, image_id) = setup(&env);
-    let client = PuraVidaClashContractClient::new(&env, &contract_id);
-    client.initialize(&admin, &game_hub, &verifier, &image_id);
+    let (client, hub, _) = init(&env);
+    client.start_match(
+        &7,
+        &symbol_short!("casual"),
+        &s(&env, "Tester"),
+        &s(&env, "V3x"),
+        &None,
+        &None,
+        &true,
+    );
+
+    let started = client.get_match(&7);
+    assert_eq!(started.status, MatchStatus::Started);
+    assert_eq!(started.winner, -1);
+    assert!(started.vs_bot);
+    assert!(!started.in_hub);
+
+    client.finish_match(&7, &1, &1, &3, &hash(&env, 0xAB));
+    let done = client.get_match(&7);
+    assert_eq!(done.status, MatchStatus::Finished);
+    assert_eq!(done.winner, 1);
+    assert_eq!((done.score1, done.score2), (1, 3));
+    assert_eq!(done.transcript_hash, hash(&env, 0xAB));
+    assert_eq!(client.match_count(), 1);
+    // Casual matches never touch the Game Hub
+    assert_eq!(hub.counts(), (0, 0));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #2)")]
-fn test_double_initialize() {
+fn ranked_match_with_wallets_reports_to_game_hub() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (contract_id, admin, game_hub, verifier, image_id) = setup(&env);
-    let client = PuraVidaClashContractClient::new(&env, &contract_id);
-    client.initialize(&admin, &game_hub, &verifier, &image_id);
-    client.initialize(&admin, &game_hub, &verifier, &image_id);
+    let (client, hub, _) = init(&env);
+    let w1 = Some(Address::generate(&env));
+    let w2 = Some(Address::generate(&env));
+    client.start_match(
+        &9,
+        &symbol_short!("ranked"),
+        &s(&env, "Ana"),
+        &s(&env, "Beto"),
+        &w1,
+        &w2,
+        &false,
+    );
+    assert!(client.get_match(&9).in_hub);
+    assert_eq!(hub.counts(), (1, 0));
+
+    client.finish_match(&9, &0, &2, &1, &hash(&env, 1));
+    assert_eq!(hub.counts(), (1, 1));
 }
 
 #[test]
-fn test_set_admin() {
+fn ranked_without_both_wallets_skips_game_hub() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-    let new_admin = Address::generate(&env);
-    client.set_admin(&new_admin);
+    let (client, hub, _) = init(&env);
+    let w1 = Some(Address::generate(&env));
+    client.start_match(
+        &3,
+        &symbol_short!("ranked"),
+        &s(&env, "Ana"),
+        &s(&env, "Beto"),
+        &w1,
+        &None,
+        &false,
+    );
+    client.finish_match(&3, &0, &2, &0, &hash(&env, 2));
+    assert_eq!(hub.counts(), (0, 0));
 }
 
 #[test]
-fn test_set_image_id() {
+fn finish_twice_fails() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-    let new_id = BytesN::from_array(&env, &[0xBB; 32]);
-    client.set_image_id(&new_id);
+    let (client, _, _) = init(&env);
+    client.start_match(
+        &1,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    client.finish_match(&1, &0, &3, &0, &hash(&env, 3));
+    let again = client.try_finish_match(&1, &0, &3, &0, &hash(&env, 3));
+    assert_eq!(again, Err(Ok(Error::MatchAlreadyFinished)));
+    assert_eq!(client.match_count(), 1);
 }
 
 #[test]
-fn test_start_match() {
+fn duplicate_start_and_unknown_match_fail() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    // Verify match was stored
-    let m = client.get_match(&42u32);
-    assert_eq!(m.player1, player1);
-    assert_eq!(m.player2, player2);
-    assert_eq!(m.seed_commit, seed_commit);
-    assert_eq!(m.settled, false);
+    let (client, _, _) = init(&env);
+    client.start_match(
+        &5,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    let dup = client.try_start_match(
+        &5,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    assert_eq!(dup, Err(Ok(Error::MatchAlreadyExists)));
+    let missing = client.try_finish_match(&99, &0, &1, &0, &hash(&env, 0));
+    assert_eq!(missing, Err(Ok(Error::MatchNotFound)));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #6)")]
-fn test_start_match_duplicate_session() {
+fn rejects_bad_mode_and_winner() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-    // Second call with same session_id should fail
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
+    let (client, _, _) = init(&env);
+    let bad = client.try_start_match(
+        &2,
+        &symbol_short!("party"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    assert_eq!(bad, Err(Ok(Error::InvalidMode)));
+    client.start_match(
+        &2,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    let bad_winner = client.try_finish_match(&2, &2, &1, &0, &hash(&env, 0));
+    assert_eq!(bad_winner, Err(Ok(Error::InvalidWinner)));
 }
 
 #[test]
-#[should_panic(expected = "Error(Contract, #1)")]
-fn test_start_match_not_initialized() {
+fn cancel_only_open_matches() {
     let env = Env::default();
-    env.mock_all_auths();
-    let contract_id = env.register(PuraVidaClashContract, ());
-    let client = PuraVidaClashContractClient::new(&env, &contract_id);
+    let (client, _, _) = init(&env);
+    client.start_match(
+        &4,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    client.cancel_match(&4);
+    assert!(matches!(client.try_get_match(&4), Err(Ok(Error::MatchNotFound))));
 
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&1u32, &player1, &player2, &seed_commit);
+    client.start_match(
+        &6,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    client.finish_match(&6, &0, &3, &1, &hash(&env, 4));
+    assert_eq!(client.try_cancel_match(&6), Err(Ok(Error::MatchAlreadyFinished)));
 }
 
 #[test]
-fn test_settle_match() {
+fn initialize_once() {
     let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit_bytes = [0xCC; 32];
-    let seed_commit = BytesN::from_array(&env, &seed_commit_bytes);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    // Build journal with winner=0, matching seed_commit
-    let journal = make_journal(&env, 0, &seed_commit_bytes);
-    // 260-byte seal (4-byte selector + 256-byte proof, all zeros for mock)
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&42u32, &seal, &journal);
-
-    // Verify match is now settled
-    let m = client.get_match(&42u32);
-    assert_eq!(m.settled, true);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #5)")]
-fn test_settle_match_already_settled() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit_bytes = [0xCC; 32];
-    let seed_commit = BytesN::from_array(&env, &seed_commit_bytes);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    let journal = make_journal(&env, 0, &seed_commit_bytes);
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&42u32, &seal, &journal);
-    // Second settle should fail
-    client.settle_match(&42u32, &seal, &journal);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #8)")]
-fn test_settle_match_seed_mismatch() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    // Journal with different seed_commit
-    let wrong_seed = [0xDD; 32];
-    let journal = make_journal(&env, 0, &wrong_seed);
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&42u32, &seal, &journal);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #10)")]
-fn test_settle_match_invalid_seal_size() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit_bytes = [0xCC; 32];
-    let seed_commit = BytesN::from_array(&env, &seed_commit_bytes);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    let journal = make_journal(&env, 0, &seed_commit_bytes);
-    // Wrong seal size (100 bytes instead of 260)
-    let seal = Bytes::from_slice(&env, &[0u8; 100]);
-
-    client.settle_match(&42u32, &seal, &journal);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #7)")]
-fn test_settle_match_invalid_journal_size() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    // Wrong journal size (10 bytes)
-    let journal = Bytes::from_slice(&env, &[0u8; 10]);
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&42u32, &seal, &journal);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #4)")]
-fn test_settle_match_not_found() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let journal = make_journal(&env, 0, &[0xCC; 32]);
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&999u32, &seal, &journal);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #9)")]
-fn test_settle_match_invalid_winner() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit_bytes = [0xCC; 32];
-    let seed_commit = BytesN::from_array(&env, &seed_commit_bytes);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-
-    // winner = 5 (invalid — must be 0 or 1)
-    let journal = make_journal(&env, 5, &seed_commit_bytes);
-    let seal = Bytes::from_slice(&env, &[0u8; 260]);
-
-    client.settle_match(&42u32, &seal, &journal);
-}
-
-#[test]
-fn test_cancel_match_success() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    let player1 = Address::generate(&env);
-    let player2 = Address::generate(&env);
-    let seed_commit = BytesN::from_array(&env, &[0xCC; 32]);
-
-    client.start_match(&42u32, &player1, &player2, &seed_commit);
-    client.cancel_match(&42u32);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #4)")]
-fn test_cancel_match_not_found() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    client.cancel_match(&999u32);
-}
-
-#[test]
-#[should_panic(expected = "Error(Contract, #4)")]
-fn test_get_match_not_found() {
-    let env = Env::default();
-    env.mock_all_auths();
-    let (client, _admin, _contract_id, _image_id) = init(&env);
-
-    client.get_match(&999u32);
-}
-
-#[test]
-fn test_journal_decode() {
-    let mut journal_bytes = [0u8; 76];
-    journal_bytes[0] = 0; // winner = 0
-    journal_bytes[4] = 3; // score_p0 = 3
-    journal_bytes[8] = 1; // score_p1 = 1
-    for i in 12..44 {
-        journal_bytes[i] = 0xBB;
-    }
-    for i in 44..76 {
-        journal_bytes[i] = 0xCC;
-    }
-
-    let env = Env::default();
-    let journal = Bytes::from_slice(&env, &journal_bytes);
-
-    assert_eq!(decode_winner(&journal), 0);
+    let (client, hub, admin) = init(&env);
     assert_eq!(
-        extract_seed_commit(&env, &journal),
-        BytesN::from_array(&env, &[0xCC; 32])
+        client.try_initialize(&admin, &hub.address),
+        Err(Ok(Error::AlreadyInitialized))
     );
 }
 
 #[test]
-fn test_journal_decode_player1_wins() {
-    let mut journal_bytes = [0u8; 76];
-    journal_bytes[0] = 1; // winner = 1
+fn start_and_finish_emit_events() {
     let env = Env::default();
-    let journal = Bytes::from_slice(&env, &journal_bytes);
-    assert_eq!(decode_winner(&journal), 1);
+    let (client, _, _) = init(&env);
+    client.start_match(
+        &8,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    client.finish_match(&8, &0, &3, &2, &hash(&env, 5));
+    assert!(!env.events().all().is_empty());
 }
 
 #[test]
-fn test_journal_decode_draw() {
-    let mut journal_bytes = [0u8; 76];
-    journal_bytes[0] = 0xFF; // winner = -1
-    journal_bytes[1] = 0xFF;
-    journal_bytes[2] = 0xFF;
-    journal_bytes[3] = 0xFF;
-
+fn admin_auth_is_required() {
     let env = Env::default();
-    let journal = Bytes::from_slice(&env, &journal_bytes);
-    assert_eq!(decode_winner(&journal), -1);
+    let contract_id = env.register(PuraVidaClashContract, ());
+    let hub_id = env.register(MockGameHub, ());
+    let admin = Address::generate(&env);
+    let client = PuraVidaClashContractClient::new(&env, &contract_id);
+    env.mock_all_auths();
+    client.initialize(&admin, &hub_id);
+    // Drop the mocked auths: an unsigned call must fail
+    env.set_auths(&[]);
+    let r = client.try_start_match(
+        &1,
+        &symbol_short!("casual"),
+        &s(&env, "A"),
+        &s(&env, "B"),
+        &None,
+        &None,
+        &false,
+    );
+    assert!(r.is_err());
 }

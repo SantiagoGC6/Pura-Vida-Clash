@@ -4,9 +4,8 @@ export const STELLAR = {
   rpcUrl: "https://soroban-testnet.stellar.org",
   passphrase: "Test SDF Network ; September 2015",
   gameHub: "CB4VZAT2U3UC6XFK3N23SKRF2NDCMP3QHJYMCHHFMZO7MRQO6DQ2EMYG",
-  /** RISC Zero guest pinned in the deployed contract. Update together with set_image_id. */
-  guestImageId: "5235834f94a2adbcd4d912d1e114baf2ea0a5788e85831adc6770f583deef7da",
-  verifier: "CDUDXCLMNE7Q4BZJLLB3KACFOS55SS55GSQW2UYHDUXTJKZUDDAJYCIH",
+  /** Match registry deployed by scripts/deploy.sh (overridable with PURAVIDACLASH_CONTRACT). */
+  contract: "CBWMIUFQV77CEXUUGYEUM6GEH66VIMERAFDJR4BIPPOIYWCHQNPXFGVT",
 } as const;
 
 export const BRAND = { name: "Pura Vida Clash", program: "Pura Vida Bootcamp" } as const;
