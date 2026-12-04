@@ -116,6 +116,3 @@ Tests: `pnpm test`, `cargo test -p puravidaclash-core` (en `services/prover`), `
 - El guest no exige que las dos rondas sean distintas entre sí.
 - `start_match` solo lo llama el admin. Ranked usa un único mapa.
 
-## Licencia
-
-MIT. Ver [LICENSE](LICENSE).
