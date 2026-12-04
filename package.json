@@ -1,0 +1,48 @@
+{
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "services/*"
+  ],
+  "scripts": {
+    "dev:client": "pnpm --filter @puravidaclash/client dev",
+    "dev:server": "pnpm --filter @puravidaclash/server dev",
+    "build": "pnpm build:wasm && pnpm --filter @puravidaclash/client build",
+    "start": "bun services/server/src/index.ts",
+    "test": "bun test packages/sim && bun test services/server && bun test apps/client",
+    "test:sim": "bun test packages/sim",
+    "test:server": "bun test services/server",
+    "test:client": "bun test apps/client",
+    "test:rust": "cd services/prover/core && cargo test",
+    "test:coverage": "bun test --coverage ./services/server/src/ ./packages/sim/",
+    "typecheck": "tsc -b packages/sim && tsc --noEmit -p apps/client && bun build services/server/src/index.ts --outdir /tmp/puravidaclash-typecheck --target bun",
+    "build:wasm": "cd services/prover/wasm && wasm-pack build --target web",
+    "lint": "eslint packages/sim/src apps/client/src services/server/src",
+    "lint:fix": "eslint --fix packages/sim/src apps/client/src services/server/src",
+    "lint:docs": "markdownlint-cli2 '**/*.md' '!node_modules' '!**/node_modules' '!**/target' '!**/pkg'",
+    "format": "prettier --write 'packages/sim/src/**/*.ts' 'apps/client/src/**/*.ts' 'services/server/src/**/*.ts' '*.json'",
+    "format:check": "prettier --check 'packages/sim/src/**/*.ts' 'apps/client/src/**/*.ts' 'services/server/src/**/*.ts' '*.json'",
+    "audit:security": "pnpm audit",
+    "test:e2e": "playwright test",
+    "check:all": "pnpm typecheck && pnpm lint && pnpm lint:docs && pnpm format:check && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.59.1",
+    "eslint": "^10.1.0",
+    "eslint-config-prettier": "^10.1.8",
+    "js-yaml": "^4.1.1",
+    "markdownlint-cli2": "^0.22.0",
+    "prettier": "^3.8.1",
+    "sharp": "^0.34.5",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.58.0"
+  },
+  "overrides": {
+    "rollup": ">=4.59.0",
+    "flatted": ">=3.4.2",
+    "picomatch": ">=4.0.4",
+    "smol-toml": ">=1.6.1"
+  }
+}
