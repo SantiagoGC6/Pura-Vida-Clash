@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/target
+*.tsbuildinfo
+.env
+.env.*
+.git
+contracts
+services/engine/core
+services/engine/wasm/src
+services/server/data
+services/server/public
+apps/client/dist

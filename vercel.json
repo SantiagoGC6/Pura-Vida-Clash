@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "server": {
+      "root": ".",
+      "runtime": "container",
+      "entrypoint": "Dockerfile"
+    },
+    "client": {
+      "root": "apps/client",
+      "framework": "vite",
+      "buildCommand": "vite build --outDir dist",
+      "outputDirectory": "dist"
+    }
+  },
+  "rewrites": [
+    { "source": "/ws", "destination": { "service": "server" } },
+    { "source": "/api/(.*)", "destination": { "service": "server" } },
+    { "source": "/transcript/(.*)", "destination": { "service": "server" } },
+    { "source": "/relayer/(.*)", "destination": { "service": "server" } },
+    { "source": "/rooms", "destination": { "service": "server" } },
+    { "source": "/(.*)", "destination": { "service": "client" } }
+  ]
+}

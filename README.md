@@ -82,6 +82,12 @@ STELLAR_SOURCE=puravidaclash ./scripts/deploy.sh   # compila, despliega e inicia
 Copia en `.env` el `PURAVIDACLASH_CONTRACT`, el `VITE_PURAVIDACLASH_CONTRACT` y `STELLAR_ADMIN_SECRET`
 (`stellar keys show puravidaclash`). Sin esas variables el juego funciona completo, solo que no escribe en la blockchain.
 
+## Desplegar en Vercel
+
+`vercel.json` define dos servicios: `server` (contenedor con el `Dockerfile`: API, WebSocket y SQLite) y `client`
+(Vite). `/ws`, `/api/*`, `/transcript/*`, `/relayer/*` y `/rooms` van al servidor; todo lo demás, al cliente. En el
+proyecto de Vercel define `STELLAR_ADMIN_SECRET` y las `VITE_*` de `.env.example`.
+
 ## Estructura
 
 | Ruta | Qué es |
