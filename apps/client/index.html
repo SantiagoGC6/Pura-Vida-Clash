@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="es-CR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pura Vida Clash</title>
+    <meta name="description" content="Juego de plataformas 1 contra 1 con resultados verificados con ZK en Stellar." />
+    <meta property="og:title" content="Pura Vida Clash" />
+    <meta property="og:description" content="Duelo 1 contra 1, verificado con ZK en Stellar." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#1f3bff" />
+    <link rel="icon" type="image/png" href="/art/favicon.png" />
+    <link rel="preload" href="/fonts/GeistPixel.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/styles/lobby.css" />
+    <link rel="stylesheet" href="/src/styles/lobby-layout.css" />
+    <link rel="stylesheet" href="/src/styles/overlays.css" />
+    <link rel="stylesheet" href="/src/styles/theme.css" />
+  </head>
+  <body>
+    <div id="game-wrapper">
+      <div id="game-container">
+        <div id="top-bar">
+          <div></div>
+          <div id="top-bar-right">
+            <button id="btn-fullscreen" title="Pantalla completa" aria-label="Pantalla completa">
+              <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges">
+                <path d="M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z" />
+              </svg>
+            </button>
+            <button id="btn-mute" class="off" title="Activar música" aria-label="Música">
+              <svg
+                id="mute-icon"
+                width="20"
+                height="20"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                shape-rendering="crispEdges"
+              >
+                <path d="M6 2h8v9h-4V6H8v8H3v-4h3z" />
+              </svg>
+            </button>
+            <button id="btn-settings" title="Ajustes" aria-label="Ajustes">
+              <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges">
+                <path fill-rule="evenodd" d="M6 0h4v3h3v3h3v4h-3v3h-3v3H6v-3H3v-3H0V6h3V3h3zM6 6v4h4V6z" />
+              </svg>
+            </button>
+            <button
+              id="btn-wallet-login"
+              class="btn btn-sm btn-primary"
+              title="Entrar con passkey"
+              style="display: none"
+            >
+              Entrar
+            </button>
+            <button
+              id="btn-wallet-register"
+              class="btn btn-sm btn-primary"
+              title="Crear una wallet con passkey"
+              style="display: none"
+            >
+              Crear cuenta
+            </button>
+            <span id="top-bar-address"></span>
+            <span id="top-bar-username"></span>
+          </div>
+        </div>
+        <!-- Gate overlay: wallet + username before playing -->
+        <div id="gate-overlay">
+          <div id="gate-card">
+            <img src="/art/logo.png" alt="Pura Vida Clash" class="logo" width="280" height="79" />
+            <p id="gate-subtitle">Conectando</p>
+            <div id="gate-wallet-section"></div>
+            <div id="gate-step2">
+              <div id="gate-address"></div>
+              <div id="gate-username-row">
+                <input id="gate-username-input" type="text" maxlength="7" placeholder="Nombre" />
+                <button id="gate-play-btn" class="btn btn-primary">Jugar</button>
+              </div>
+              <div id="gate-error"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Center announcements (win text, round popup, countdown) -->
+        <div id="announce-overlay">
+          <div id="announce-text"></div>
+        </div>
+
+        <!-- Sudden death countdown -->
+        <div id="sudden-death-overlay">
+          <span id="sudden-death-text"></span>
+        </div>
+
+        <!-- Weapon/ammo HUD -->
+        <div id="weapon-hud">
+          <span id="weapon-hud-text"></span>
+        </div>
+
+        <!-- High ping warning -->
+        <div id="high-ping-overlay">
+          <span id="high-ping-text">Conexión lenta: más de 180 ms</span>
+        </div>
+
+        <!-- Warmup overlay (DOM, crisp at any scale) -->
+        <div id="warmup-overlay">
+          <div id="warmup-label">Esperando rival</div>
+          <div id="warmup-code-section">
+            <div id="warmup-code-label">Código de sala</div>
+            <div id="warmup-code"></div>
+          </div>
+          <div id="bot-level">
+            <span id="bot-level-label">Nivel del bot</span>
+            <div class="bot-level-options" role="radiogroup" aria-labelledby="bot-level-label">
+              <button type="button" role="radio" aria-checked="false" data-level="easy">Fácil</button>
+              <button type="button" role="radio" aria-checked="true" data-level="normal">Normal</button>
+              <button type="button" role="radio" aria-checked="false" data-level="hard">Difícil</button>
+              <button type="button" role="radio" aria-checked="false" data-level="super">Super difícil</button>
+            </div>
+          </div>
+          <div id="warmup-actions">
+            <button id="btn-warmup-back" class="btn btn-sm">Volver</button>
+            <button id="btn-add-bot" class="btn btn-sm btn-primary">Jugar contra bot</button>
+            <button id="btn-warmup-share" class="btn btn-sm" title="Copiar enlace de invitación">Copiar enlace</button>
+          </div>
+        </div>
+
+        <!-- Tutorial overlay -->
+        <div
+          id="tutorial-overlay"
+          style="
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 195;
+            pointer-events: none;
+          "
+        >
+          <div
+            id="tutorial-prompt"
+            style="
+              display: none;
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              height: 100%;
+              pointer-events: auto;
+              align-items: center;
+              justify-content: center;
+            "
+          >
+            <div
+              id="tutorial-prompt-frame"
+              style="position: relative; max-width: 360px; width: 90%; image-rendering: pixelated; overflow: hidden"
+            >
+              <div
+                id="tutorial-prompt-card"
+                style="position: relative; padding: 28px 32px; margin: 12px; z-index: 2; text-align: center"
+              >
+                <p class="card-title">¿Primera vez aquí?</p>
+                <p class="card-text">Aprende lo básico en un tutorial corto</p>
+                <button id="btn-tutorial-play" class="btn btn-primary" style="width: 100%; margin-bottom: 10px">
+                  Hacer tutorial
+                </button>
+                <button id="btn-tutorial-skip" class="btn" style="width: 100%">Saltar</button>
+              </div>
+            </div>
+          </div>
+          <div
+            id="tutorial-step"
+            style="
+              display: none;
+              position: absolute;
+              top: 60px;
+              left: 50%;
+              transform: translateX(-50%);
+              padding: 12px 20px;
+              text-align: center;
+              pointer-events: auto;
+              max-width: 400px;
+            "
+          >
+            <p id="tutorial-step-text" style="margin-bottom: 0"></p>
+          </div>
+          <div
+            id="username-prompt"
+            style="
+              display: none;
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              height: 100%;
+              pointer-events: auto;
+              align-items: center;
+              justify-content: center;
+            "
+          >
+            <div
+              id="username-prompt-frame"
+              style="position: relative; max-width: 360px; width: 90%; image-rendering: pixelated; overflow: hidden"
+            >
+              <div
+                id="username-prompt-card"
+                style="position: relative; padding: 28px 32px; margin: 12px; z-index: 2; text-align: center"
+              >
+                <p class="card-title">Elige tu nombre</p>
+                <p class="card-text">De 1 a 7 letras, números o guion bajo</p>
+                <input
+                  type="text"
+                  id="username-prompt-input"
+                  maxlength="7"
+                  spellcheck="false"
+                  autocomplete="off"
+                  style="padding: 8px 12px; width: 100%; box-sizing: border-box; text-align: center; margin-bottom: 8px"
+                  placeholder="Nombre"
+                  aria-label="Nombre"
+                />
+                <div id="username-prompt-error" style="min-height: 14px; margin-bottom: 8px"></div>
+                <button id="btn-username-confirm" class="btn btn-primary" style="width: 100%">Entrar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Touch controls (visible on touch devices during gameplay) -->
+        <div
+          id="touch-controls"
+          style="
+            display: none;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 55%;
+            z-index: 100;
+            pointer-events: none;
+          "
+        >
+          <canvas
+            id="touch-joystick"
+            style="
+              position: absolute;
+              bottom: 0;
+              left: 0;
+              width: 55%;
+              height: 100%;
+              pointer-events: auto;
+              touch-action: none;
+            "
+          ></canvas>
+          <div
+            id="touch-shoot"
+            style="
+              position: absolute;
+              bottom: 36px;
+              right: 36px;
+              width: 90px;
+              height: 90px;
+              pointer-events: auto;
+              touch-action: none;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              transition:
+                transform 0.06s,
+                background 0.06s;
+            "
+          >
+            <svg width="36" height="36" viewBox="0 0 9 9" fill="currentColor" shape-rendering="crispEdges">
+              <path d="M4 0h1v3h-1zM4 6h1v3h-1zM0 4h3v1H0zM6 4h3v1H6zM4 4h1v1H4z" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- Settings overlay -->
+        <div id="settings-overlay">
+          <div id="settings-frame">
+            <div id="settings-card">
+              <h2>Ajustes <button id="settings-close" aria-label="Cerrar">X</button></h2>
+
+              <div class="settings-section">
+                <h3>Perfil</h3>
+                <div class="settings-row">
+                  <label>Nombre</label>
+                  <div style="display: flex; gap: 6px; align-items: center">
+                    <input
+                      type="text"
+                      id="settings-username"
+                      maxlength="7"
+                      spellcheck="false"
+                      autocomplete="off"
+                      style="width: 80px; padding: 4px 6px"
+                    />
+                    <button id="btn-save-username" class="btn btn-sm">Guardar</button>
+                  </div>
+                </div>
+                <div id="settings-username-error" style="text-align: right; min-height: 14px"></div>
+              </div>
+
+              <div class="settings-section">
+                <h3>Personaje</h3>
+                <div class="settings-row">
+                  <label>Principal</label>
+                  <div style="display: flex; align-items: center; gap: 6px">
+                    <button class="btn btn-sm" id="btn-home-prev">&uarr;</button>
+                    <span id="char-home-name" style="min-width: 88px; text-align: center">PEREZOSO</span>
+                    <button class="btn btn-sm" id="btn-home-next">&darr;</button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Alterno</label>
+                  <div style="display: flex; align-items: center; gap: 6px">
+                    <button class="btn btn-sm" id="btn-away-prev">&uarr;</button>
+                    <span id="char-away-name" style="min-width: 88px; text-align: center">TUCÁN</span>
+                    <button class="btn btn-sm" id="btn-away-next">&darr;</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>Controles</h3>
+                <div class="settings-row">
+                  <label>Izquierda</label>
+                  <div class="key-pair">
+                    <button class="key-btn" data-action="left" data-slot="0">A</button>
+                    <button class="key-btn" data-action="left" data-slot="1">IZQ</button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Derecha</label>
+                  <div class="key-pair">
+                    <button class="key-btn" data-action="right" data-slot="0">D</button>
+                    <button class="key-btn" data-action="right" data-slot="1">DER</button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Saltar</label>
+                  <div class="key-pair">
+                    <button class="key-btn" data-action="jump" data-slot="0">W</button>
+                    <button class="key-btn" data-action="jump" data-slot="1">ARRIBA</button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Disparar</label>
+                  <div class="key-pair">
+                    <button class="key-btn" data-action="shoot" data-slot="0">ESPACIO</button>
+                    <button class="key-btn" data-action="shoot" data-slot="1">MOUSE1</button>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Provocar</label>
+                  <div class="key-pair">
+                    <button class="key-btn" data-action="taunt" data-slot="0">S</button>
+                    <button class="key-btn" data-action="taunt" data-slot="1">ABAJO</button>
+                  </div>
+                </div>
+                <button id="btn-reset-keys" class="btn btn-sm">Restaurar</button>
+              </div>
+
+              <div class="settings-section">
+                <h3>Sonido</h3>
+                <div class="settings-row">
+                  <label>Música</label>
+                  <div class="settings-check">
+                    <input type="checkbox" id="check-music" />
+                    <span>Activar música</span>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Volumen</label>
+                  <div class="settings-slider">
+                    <input type="range" id="slider-bgm" min="0" max="100" value="10" />
+                    <span class="slider-val" id="val-bgm">10</span>
+                  </div>
+                </div>
+                <div class="settings-row">
+                  <label>Efectos</label>
+                  <div class="settings-slider">
+                    <input type="range" id="slider-sfx" min="0" max="100" value="80" />
+                    <span class="slider-val" id="val-sfx">80</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-section">
+                <h3>Pantalla</h3>
+                <div class="settings-row">
+                  <label>Cámara dinámica</label>
+                  <div class="settings-check">
+                    <input type="checkbox" id="check-dynamic-zoom" checked />
+                  </div>
+                </div>
+              </div>
+
+              <div style="margin-top: 12px; text-align: center; line-height: 1.8" id="settings-version"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Diamond transition overlay -->
+        <div id="transition-overlay">
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+          <div class="t-cell"></div>
+        </div>
+
+        <!-- Tournament lobby overlay -->
+        <div id="tournament-overlay">
+          <button
+            id="btn-tournament-back"
+            class="btn btn-sm"
+            style="position: absolute; top: 12px; left: 12px; pointer-events: auto"
+          >
+            Volver
+          </button>
+          <h2>Torneo</h2>
+          <div id="tournament-code"></div>
+          <div class="tournament-players" id="tournament-players"></div>
+          <div id="tournament-status">Esperando jugadores</div>
+        </div>
+
+        <!-- Bracket overlay (between matches) -->
+        <div id="bracket-overlay">
+          <h2>Llaves</h2>
+          <div class="bracket-grid" id="bracket-grid"></div>
+        </div>
+
+        <!-- Spectate overlay (during match) -->
+        <div id="spectate-overlay">
+          <span id="spectate-label">Mirando</span>
+        </div>
+
+        <!-- Tournament results -->
+        <div id="tournament-results">
+          <h2>Resultados</h2>
+          <div class="standings-list" id="standings-list"></div>
+        </div>
+
+        <!-- Match detail overlay -->
+        <div id="match-detail-overlay">
+          <div id="match-detail-card">
+            <div id="match-detail-header">
+              <h2>Detalle de la partida</h2>
+              <button id="match-detail-close" aria-label="Cerrar">X</button>
+            </div>
+            <div id="match-detail-body"></div>
+          </div>
+        </div>
+
+        <!-- Lobby overlay (starts visible so users see it immediately, no dark flash) -->
+        <div id="lobby-overlay" class="visible">
+          <div id="lobby-bg" class="pv-bg" aria-hidden="true">
+            <img class="deco cloud c1" src="/art/cloud.png" alt="" /><img
+              class="deco cloud c2"
+              src="/art/cloud.png"
+              alt=""
+            />
+            <i class="deco cross x1"></i><i class="deco cross x2"></i><i class="deco cross x3"></i
+            ><i class="deco cross x4"></i>
+            <div id="landscape"></div>
+          </div>
+          <header id="brand">
+            <p class="mono program"><i></i>Pura Vida Bootcamp</p>
+            <h1 class="px">Pura Vida <span>Clash</span></h1>
+            <p id="brand-lead">Duelo 1 contra 1. El resultado se prueba con ZK en Stellar.</p>
+          </header>
+          <aside id="lobby-side">
+            <div id="showcase">
+              <button id="showcase-prev" class="showcase-arrow" aria-label="Personaje anterior">&lsaquo;</button>
+              <div id="showcase-stage"><div id="showcase-sprite" role="img"></div></div>
+              <button id="showcase-next" class="showcase-arrow" aria-label="Personaje siguiente">&rsaquo;</button>
+              <div id="showcase-name"></div>
+              <div id="showcase-tagline"></div>
+              <div id="showcase-dots"></div>
+            </div>
+            <div id="lobby-actions">
+              <div class="mode-toggle">
+                <button id="btn-mode-casual" class="btn-mode active">Casual</button>
+                <button id="btn-mode-ranked" class="btn-mode locked">
+                  Clasificada<span class="ranked-tooltip">Conecta una wallet para jugar clasificada</span>
+                </button>
+              </div>
+              <button id="btn-quickplay" class="btn btn-primary">Jugar ya</button>
+              <div class="side-row">
+                <button id="btn-create-public" class="btn">Sala pública</button>
+                <button id="btn-create-private" class="btn">Sala privada</button>
+              </div>
+              <div id="lobby-actions-right" class="side-row">
+                <input
+                  id="input-join-code"
+                  type="text"
+                  placeholder="CÓDIGO"
+                  maxlength="5"
+                  aria-label="Código de sala"
+                />
+                <button id="btn-join-code" class="btn">Unirme</button>
+                <div id="more-menu-wrapper">
+                  <button id="btn-more-menu" class="btn" aria-label="Más opciones">Más</button>
+                  <div id="more-menu-dropdown">
+                    <div class="more-menu-option" id="menu-tournament">Torneo</div>
+                    <div class="more-menu-option" id="menu-tutorial">Tutorial</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="lobby-status"></div>
+          </aside>
+          <main id="lobby-main">
+            <div id="lobby-header">
+              <div id="region-selector">
+                <button id="btn-region">
+                  <span class="region-flag-label" id="region-flag">--</span>
+                  <span id="region-name">Conectando</span>
+                  <span class="region-ping" id="region-ping"></span>
+                </button>
+                <div id="region-dropdown"></div>
+              </div>
+            </div>
+            <div id="lobby-tabs" role="tablist">
+              <button class="lobby-tab active" data-tab="rooms" role="tab" aria-selected="true">Salas</button>
+              <button class="lobby-tab" data-tab="history" role="tab" aria-selected="false">Historial</button>
+              <button class="lobby-tab" data-tab="leaderboard" role="tab" aria-selected="false">Ranking</button>
+            </div>
+            <div id="tab-rooms" class="tab-content visible" role="tabpanel">
+              <div id="room-list">
+                <div id="lobby-empty">Todavía no hay salas públicas. Crea una o elige «Jugar ya».</div>
+              </div>
+            </div>
+            <div id="tab-history" class="tab-content" role="tabpanel">
+              <div id="match-history-list"></div>
+            </div>
+            <div id="tab-leaderboard" class="tab-content" role="tabpanel">
+              <div id="leaderboard-content"></div>
+            </div>
+            <div id="arsenal"></div>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      window.global = window;
+      // Hydrate localStorage-driven UI before module loads to prevent flash
+      (function () {
+        // One-time move of settings saved under the old "cavyclash-" prefix
+        for (var i = localStorage.length - 1; i >= 0; i--) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf("cavyclash-") === 0) {
+            var nk = "puravidaclash-" + k.slice(10);
+            if (localStorage.getItem(nk) === null) localStorage.setItem(nk, localStorage.getItem(k));
+            localStorage.removeItem(k);
+          }
+        }
+        // Username
+        var name = localStorage.getItem("puravidaclash-username");
+        if (name) document.getElementById("top-bar-username").textContent = name;
+
+        // Music icon (default is OFF for new users)
+        var musicMuted = localStorage.getItem("puravidaclash-music-muted");
+        // Migration: if old key exists and was "false" (unmuted), keep music on
+        if (!localStorage.getItem("puravidaclash-audio-migrated")) {
+          var oldMuted = localStorage.getItem("puravidaclash-muted");
+          if (oldMuted === "false") musicMuted = "false";
+          else musicMuted = "true";
+        }
+        if (musicMuted === "false") {
+          document.getElementById("btn-mute").classList.remove("off");
+          document.getElementById("btn-mute").title = "Silenciar música";
+        }
+
+        // Mode toggle (default is casual)
+        var mode = localStorage.getItem("puravidaclash-mode");
+        if (mode === "ranked") {
+          document.getElementById("btn-mode-casual").classList.remove("active");
+          document.getElementById("btn-mode-ranked").classList.add("active");
+        }
+
+        // Wallet — optimistically show if previously connected (reverts if reconnect fails)
+        var walletAddr = localStorage.getItem("puravidaclash-wallet-address");
+        var walletDisconnected = localStorage.getItem("puravidaclash-wallet-disconnected");
+        if (walletAddr && !walletDisconnected) {
+          var short = walletAddr.slice(0, 6) + "..." + walletAddr.slice(-4);
+          document.getElementById("top-bar-address").textContent = short;
+          var loginBtn = document.getElementById("btn-wallet-login");
+          if (loginBtn) {
+            loginBtn.textContent = "Salir";
+            loginBtn.classList.remove("btn-primary");
+            loginBtn.classList.add("btn-warn");
+            loginBtn.style.display = "";
+          }
+          var regBtn = document.getElementById("btn-wallet-register");
+          if (regBtn) regBtn.style.display = "none";
+          if (mode === "ranked") {
+            document.getElementById("btn-mode-ranked").classList.remove("locked");
+          }
+        }
+      })();
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
