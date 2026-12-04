@@ -13,12 +13,11 @@ Endpoints under `/api/` are rate-limited per IP: **120 requests per 60-second wi
 | Method | Path | Description | Response |
 |--------|------|-------------|----------|
 | GET | `/api/ping` | Latency measurement (region ping) | `"ok"` (text) |
-| GET | `/api/status` | Server status | `{ name, region, activeRooms, lobbyClients }` |
+| GET | `/api/status` | Server status | `{ name, region, activeRooms, activeMatches, lobbyClients, onChain }` |
 | GET | `/api/leaderboard` | Ranked ELO leaderboard | Array of leaderboard entries |
-| GET | `/api/matches` | Recent match history (proof artifacts stripped) | Array of match records |
-| GET | `/api/matches/:id/status` | Proof status for a match | `{ id, proofStatus }` |
-| GET | `/api/matches/:id/proof` | Proof artifacts (seal, journal, imageId) | `{ seal, journal, imageId }` or `404` if not ready |
-| GET | `/api/matches/:id/detail` | Full match detail + contract addresses | Match record + `contractAddress`, `verifierAddress`, `gameHubAddress` |
+| GET | `/api/matches` | Recent match history | Array of match records |
+| GET | `/api/matches/:id/status` | On-chain record status for a match | `{ id, chainStatus, startTxHash, finishTxHash }` |
+| GET | `/api/matches/:id/detail` | Full match detail + contract addresses | Match record + `contractAddress`, `gameHubAddress` |
 | GET | `/api/resolve-code/:code` | Check if a 5-letter join code exists on this server | `{ found: bool, type?: "room"\|"tournament" }` |
 | GET | `/rooms` | List visible (non-private, non-ended) rooms | Array of `RoomInfo` |
 | GET | `/transcript/:roomId` | Match transcript (replay data) | Transcript JSON, or `400` if in progress, or `404` |
@@ -32,13 +31,11 @@ Endpoints under `/api/` are rate-limited per IP: **120 requests per 60-second wi
 
 `address` must match `C[A-Z2-7]{55}`. The server derives the expected address from `credentialId` and rejects mismatches. Tokens expire after 24 hours.
 
-### Match Settlement
+### On-chain status
 
-| Method | Path | Description | Request Body | Response |
-|--------|------|-------------|-------------|----------|
-| POST | `/api/matches/:id/settle` | Notify server that a match was settled on-chain | `{ txHash }` (64 hex chars) | `{ ok: true, proofStatus: "settled" }` |
-
-Only works when match `proofStatus` is `"verified"`. The server verifies the transaction on-chain before accepting.
+`chainStatus` is `"none"` (not sent: on-chain disabled or bot-vs-bot), `"pending"` (being written), `"recorded"`
+(`finish_match` confirmed, `finishTxHash` set) or `"failed"`. The server writes the records itself; there is no
+client-side transaction to send.
 
 ### Relayer Proxy
 
@@ -47,25 +44,6 @@ Only works when match `proofStatus` is `"verified"`. The server verifies the tra
 | * | `/relayer/*` | Proxies to `channels.openzeppelin.com/*` with server-side `RELAYER_API_KEY` |
 
 Used for passkey wallet creation. Origin-checked when `CORS_ORIGIN` is set. Returns `503` if `RELAYER_API_KEY` is not configured.
-
-### Worker API (Bearer token auth)
-
-All `/api/worker/*` endpoints require `Authorization: Bearer <WORKER_API_KEY>`.
-
-| Method | Path | Description | Response |
-|--------|------|-------------|----------|
-| GET | `/api/worker/poll` | Claim next pending proof job (also serves as heartbeat) | `{ matchId }` or `{ matchId: null }` |
-| GET | `/api/worker/input/:matchId` | Download prover transcript for a claimed job | Transcript JSON |
-| POST | `/api/worker/result/:matchId` | Submit proof result | `{ ok: true }` |
-| GET | `/api/worker/status` | Check if worker is online (recent heartbeat) | `{ online: bool }` |
-
-Worker result body: `{ seal, journal, imageId, boundlessRequestId?, boundlessTxHash? }`. Seal must be 512 or 520 hex chars, imageId 64 hex chars, journal 152 hex chars.
-
-### Admin API
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| POST | `/api/admin/reprove/:matchId` | `X-Api-Key: <WORKER_API_KEY>` | Re-prove a stuck match from its stored transcript |
 
 ### Static Files
 

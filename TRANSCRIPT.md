@@ -1,70 +1,69 @@
 # Transcript Model
 
-The transcript is the complete record of player inputs for a match. It is the private witness for the ZK proof.
+The transcript is the complete record of player inputs for a match. Its SHA-256 is written on-chain when the match
+closes, so anyone can check that a recorded result matches the inputs that produced it.
 
 ---
 
 ## Structure
 
-**Multi-round format** (used for proving):
+`GET /transcript/{roomId}` returns the transcript as JSON:
 
+```json
+{
+  "rounds": [
+    {
+      "seed": 123456789,
+      "mapIndex": 3,
+      "winner": 0,
+      "transcript": [
+        [{ "buttons": 1, "aim_x": 127, "aim_y": 0 }, { "buttons": 0, "aim_x": -127, "aim_y": 0 }]
+      ]
+    }
+  ],
+  "usernames": ["Ana", "Beto"],
+  "characters": [0, 2]
+}
 ```
-Encoding: [round_count: 4 LE] [seed: 4 LE] per round: [tick_count: 4 LE] [ticks × 6 bytes]
-```
 
-Each tick is 6 bytes: `[buttons_p0, aim_x_p0, aim_y_p0, buttons_p1, aim_x_p1, aim_y_p1]` where aim values are encoded as signed bytes (i8).
-
-Per-round inputs:
-- player1_input: { buttons, aimX, aimY }
-- player2_input: { buttons, aimX, aimY }
-
-Match metadata:
-- seed (shared across all rounds in ranked mode)
-- round count (2 — both winning rounds)
-- tick count per round (up to 1800)
+- One entry per round played, in order. Each round has its own seed and arena (`mapIndex` into `MAP_POOL`).
+- `transcript` holds one pair of inputs per tick (60 Hz, up to 1800 ticks per round).
+- `buttons` is the button bitmask without the taunt bit (cosmetic, it does not affect the sim); `aim_x` and `aim_y` are
+  signed bytes.
 
 ---
 
 ## Hashing
 
-**Per-round hash**: SHA-256 of all tick bytes for that round.
-
-**transcript_hash**: `SHA-256(round1_hash || round2_hash)` — chain of per-round hashes.
-
-This hash is a public input to the ZK circuit. The RISC Zero guest re-hashes the private witness inputs and asserts they match.
-
-**seed_commit**: `SHA-256(seed)` — committed on-chain at match start. The guest verifies the seed embedded in the transcript matches `seed_commit`.
+`transcript_hash = SHA-256(JSON of the object above)`, exactly as the server serializes it (the bytes served by
+`/transcript/{roomId}`). The server computes it when the match ends and passes it to `finish_match`.
 
 ---
 
-## Integrity Guarantees
+## Checking a match
+
+1. Read the record on-chain: `get_match(session_id)` returns players, score, winner and `transcript_hash`.
+2. Download `/transcript/{roomId}` and hash it: it must equal `transcript_hash`.
+3. Replay each round with the engine (`services/engine`, or the WASM build) from its seed and arena: the round winners
+   must give the recorded score and winner.
+
+---
+
+## Integrity guarantees
 
 **Current (server-authoritative):**
-- Server records per-round transcripts during gameplay
-- Both winning rounds are extracted and encoded for proving
-- Transcript feeds RISC Zero zkVM guest, which replays both rounds
-- ZK proof guarantees transcript produces the claimed outcome
-- Groth16-compressed proof verified on-chain via Soroban
-- `seed_commit` verified on-chain (committed before gameplay, proven in journal)
+- The server records every round's inputs during gameplay
+- The match is opened on-chain when it starts and closed with the result and the transcript hash when it ends
+- The engine is deterministic, so the transcript fully determines the result
 
-**Future (decentralized):**
+**Future:**
 - Players sign input batches (non-repudiation)
 - Server verifies signatures
-- Transcript is append-only
-- Anyone-can-settle: third parties can prove and submit
 
 ---
 
-## Data Availability
+## Data availability
 
-Settlement requires:
-- transcript_hash (public, in ZK journal)
-- seed_commit (public, on-chain — committed at match start)
-- ZK proof: Groth16 seal (260 bytes) + journal (76 bytes)
-- The seed is embedded in the journal; no separate reveal needed
-
-**Transcript storage:**
 - Persisted in server SQLite (survives room cleanup and server restarts)
-- Available via `GET /transcript/{roomId}` API
-- Boundless proving uploads the transcript to IPFS as prover input (pinned via Pinata)
-- Anyone with the transcript can recompute `transcript_hash` and verify it matches the journal value
+- Available via `GET /transcript/{roomId}`
+- Optionally pinned to IPFS through Pinata (`PINATA_JWT`); the CID is shown in the match detail

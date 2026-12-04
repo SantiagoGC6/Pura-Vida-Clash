@@ -14,12 +14,12 @@ Source: `services/server/src/db.ts`
 
 ### `matches`
 
-Stores all completed match records, proof artifacts, transcripts, and on-chain transaction references.
+Stores every match record, its transcript and its on-chain transaction references.
 
 | Column | Type | Default | Description |
 |---|---|---|---|
 | `id` | TEXT | PK | Match ID (`match-<uuid>`) |
-| `session_id` | INTEGER | | Server session counter |
+| `session_id` | INTEGER | | Session ID, also the key of the on-chain record |
 | `room_name` | TEXT | | Human-readable room name |
 | `player1` | TEXT | | Player 1 username |
 | `player2` | TEXT | | Player 2 username |
@@ -29,26 +29,19 @@ Stores all completed match records, proof artifacts, transcripts, and on-chain t
 | `score1` | INTEGER | | Player 1 round wins |
 | `score2` | INTEGER | | Player 2 round wins |
 | `timestamp` | INTEGER | | Unix timestamp (ms) of match completion |
-| `proof_status` | TEXT | `'none'` | ZK proof lifecycle: `none` / `pending` / `proving` / `verified` / `settled` |
-| `proof_seal` | TEXT | | Groth16 seal (260 bytes hex) |
-| `proof_journal` | TEXT | | ZK journal data (hex) |
-| `proof_image_id` | TEXT | | RISC Zero guest image ID used for proof |
+| `chain_status` | TEXT | `'none'` | On-chain record: `none` / `pending` / `recorded` / `failed` |
 | `room_id` | TEXT | | Internal room identifier |
 | `mode` | TEXT | `'casual'` | Game mode: `casual` or `ranked` |
 | `match_start_time` | INTEGER | | Unix timestamp (ms) when match gameplay began |
-| `proof_requested_at` | INTEGER | | Unix timestamp (ms) when proof was requested |
-| `proof_completed_at` | INTEGER | | Unix timestamp (ms) when proof completed |
-| `proof_source` | TEXT | | Where proof was generated (e.g. `local`, `boundless`, `worker`) |
-| `start_tx_hash` | TEXT | | Soroban transaction hash for match start |
-| `settle_tx_hash` | TEXT | | Soroban transaction hash for match settlement |
+| `start_tx_hash` | TEXT | | Soroban transaction hash of `start_match` |
+| `finish_tx_hash` | TEXT | | Soroban transaction hash of `finish_match` |
+| `transcript_hash` | TEXT | | SHA-256 of the transcript JSON (hex), as written on-chain |
 | `wallet1_verified` | INTEGER | `0` | Whether player 1 wallet was cryptographically verified (0/1) |
 | `wallet2_verified` | INTEGER | `0` | Whether player 2 wallet was cryptographically verified (0/1) |
 | `transcript_data` | TEXT | | Full match replay transcript (JSON string) |
 | `transcript_cid` | TEXT | | IPFS CID of pinned transcript |
-| `boundless_request_id` | TEXT | | Boundless marketplace proving request ID |
-| `boundless_tx_hash` | TEXT | | Ethereum transaction hash from Boundless proof delivery |
 | `bot_vs_bot` | INTEGER | `0` | Whether both players were bots (0/1) |
-| `prover_transcript_data` | TEXT | | Prover-specific transcript data (JSON string) |
+| `match_status` | TEXT | `'completed'` | Draft written at match start, completed at the end |
 
 ### `player_stats`
 
@@ -80,24 +73,9 @@ Casual mode ELO ratings (separate from ranked).
 
 ## Migrations
 
-All migrations are idempotent (wrapped in try/catch for "column already exists"). They run on every server start.
-
-| Migration | Column Added | Type | Default |
-|---|---|---|---|
-| 1 | `match_start_time` | INTEGER | |
-| 2 | `proof_requested_at` | INTEGER | |
-| 3 | `proof_completed_at` | INTEGER | |
-| 4 | `proof_source` | TEXT | |
-| 5 | `start_tx_hash` | TEXT | |
-| 6 | `settle_tx_hash` | TEXT | |
-| 7 | `wallet1_verified` | INTEGER | `0` |
-| 8 | `wallet2_verified` | INTEGER | `0` |
-| 9 | `transcript_data` | TEXT | |
-| 10 | `transcript_cid` | TEXT | |
-| 11 | `boundless_request_id` | TEXT | |
-| 12 | `boundless_tx_hash` | TEXT | |
-| 13 | `bot_vs_bot` | INTEGER | `0` |
-| 14 | `prover_transcript_data` | TEXT | |
+Every statement runs on every server start; one that fails because the column already exists is ignored. Columns
+added this way: `match_start_time`, `start_tx_hash`, `wallet1_verified`, `wallet2_verified`, `transcript_data`,
+`transcript_cid`, `bot_vs_bot`, `match_status`, `chain_status`, `transcript_hash`, `finish_tx_hash`.
 
 ## Key Queries
 
@@ -108,15 +86,14 @@ All migrations are idempotent (wrapped in try/catch for "column already exists")
 | `insertMatch` | `INSERT INTO matches (...)` | Insert a completed match record |
 | `getMatchById` | `SELECT * FROM matches WHERE id = $id` | Fetch single match by ID |
 | `getRecentMatches` | `SELECT * FROM matches ORDER BY timestamp DESC LIMIT $limit` | Fetch N most recent matches (default 50) |
-| `updateProofStatus` | `UPDATE matches SET proof_status = ...` | Update proof lifecycle status, optionally with seal/journal/imageId |
+| `updateChainStatus` | `UPDATE matches SET chain_status = $status WHERE id = $id` | Update the on-chain record status |
 
-### Proof Timeline
+### On-chain timeline
 
 | Function | Query | Description |
 |---|---|---|
 | `updateStartTxHash` | `UPDATE matches SET start_tx_hash = $hash WHERE id = $id` | Record Soroban start transaction |
-| `updateSettleTxHash` | `UPDATE matches SET settle_tx_hash = $hash WHERE id = $id` | Record Soroban settle transaction |
-| `updateProofTimestamps` | `UPDATE matches SET proof_requested_at, proof_completed_at, proof_source ...` | Record proof timing and source |
+| `updateFinishTxHash` | `UPDATE matches SET finish_tx_hash = $hash WHERE id = $id` | Record Soroban finish transaction |
 | `updateMatchStartTime` | `UPDATE matches SET match_start_time = $time WHERE id = $id` | Record when gameplay started |
 | `updateWalletVerified` | `UPDATE matches SET wallet1_verified, wallet2_verified ...` | Record wallet verification status |
 
@@ -127,16 +104,7 @@ All migrations are idempotent (wrapped in try/catch for "column already exists")
 | `saveTranscript` | `UPDATE matches SET transcript_data = $data WHERE id = $id` | Save JSON replay transcript |
 | `getTranscriptByMatchId` | `SELECT transcript_data FROM matches WHERE id = $id` | Fetch transcript by match ID |
 | `getTranscriptByRoomId` | `SELECT transcript_data FROM matches WHERE room_id = $roomId ORDER BY timestamp DESC LIMIT 1` | Fetch most recent transcript for a room |
-| `saveProverTranscript` | `UPDATE matches SET prover_transcript_data = $data WHERE id = $id` | Save prover-specific transcript |
-| `getProverTranscript` | `SELECT prover_transcript_data FROM matches WHERE id = $id` | Fetch prover transcript |
 | `updateTranscriptCid` | `UPDATE matches SET transcript_cid = $cid WHERE id = $id` | Record IPFS CID after pinning |
-
-### Boundless Proving
-
-| Function | Query | Description |
-|---|---|---|
-| `updateBoundlessRequestId` | `UPDATE matches SET boundless_request_id = $rid WHERE id = $id` | Record Boundless marketplace request ID |
-| `updateBoundlessTxHash` | `UPDATE matches SET boundless_tx_hash = $hash WHERE id = $id` | Record Boundless proof delivery transaction |
 
 ### ELO (Ranked)
 

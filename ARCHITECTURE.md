@@ -1,29 +1,30 @@
 # Architecture
 
-Pura Vida Clash is a competitive 2D multiplayer platform shooter with ZK-provable outcomes settled on Stellar Soroban.
+Pura Vida Clash is a competitive 2D multiplayer platform shooter. Every match is recorded on Stellar Soroban.
 
-Core loop: play match online → server records transcript → generate RISC Zero ZK proof → settle on-chain via Game Hub.
+Core loop: play match online → server opens the match on-chain → server records the transcript → server closes the
+match on-chain with the winner, score and transcript hash.
 
 ---
 
 ## Components
 
 ```
-packages/sim/           Deterministic game logic (pure TS, no I/O, 64 tests)
+packages/sim/           Deterministic game logic (pure TS, no I/O)
 apps/client/            Phaser renderer, lobby UI, mobile touch controls, tutorial, wallet connect
   src/input/            InputManager (keyboard + touch), TouchControls (virtual joystick/shoot)
   src/tutorial/         Tutorial system (6-step guided overlay on warmup)
   src/net/              NetworkManager, RegionManager (multi-region ping + lobby merge)
-services/server/        Bun WebSocket server — matchmaking, rooms, ELO, bots, on-chain settlement (311 tests)
-  src/BotAI.ts          Bot AI with continuous difficulty interpolation (0.0–1.0)
+services/server/        Bun WebSocket server — matchmaking, rooms, ELO, bots, on-chain match records
+  src/BotAI.ts          Bot AI: four levels (easy, normal, hard, super) on a 0.0–1.0 difficulty scale
+  src/bot/NavGraph.ts   Per-arena jump graph, every edge checked against the WASM sim
   src/BotLobbyManager   Fake waiting rooms + auto-join system
   src/GameRoom.ts       Game rooms with adaptive bot difficulty + mercy rounds
-services/prover/
-  core/                 Rust sim (fixed-point i32, single source of truth, 49 tests)
+  src/onchain.ts        start_match / finish_match for every match
+services/engine/
+  core/                 Rust sim (fixed-point i32, single source of truth)
   wasm/                 WASM crate — wasm-bindgen wrapper (used by client + server)
-  guest/                RISC Zero guest (multi-round, ~234K cycles/round)
-  host/                 Orchestration (monolithic + Boundless modes)
-contracts/puravidaclash/     Soroban game contract + Groth16 verification (deployed, 20 tests)
+contracts/puravidaclash/     Soroban match registry (deployed)
 ```
 
 ---
@@ -33,14 +34,14 @@ contracts/puravidaclash/     Soroban game contract + Groth16 verification (deplo
 ```
 Browser                          Server                    Blockchain
   │                                │                          │
-  ├─ Connect wallet ──────────────→│                          │
+  ├─ Connect wallet (optional) ───→│                          │
   ├─ Set username ────────────────→│                          │
   ├─ Quick Play / Create Room ────→│                          │
-  │                                ├─ Match players           │
-  │                                ├─ start_match() ────────→ │ Game Hub
+  │                                ├─ Match players (or bot)  │
   │←── matched(playerId, seed) ────┤                          │
-  │                                │                          │
-  │  ┌─ 30-second round (bo3) ──┐  │                          │
+  │                                ├─ start_match() ────────→ │ Pura Vida Clash contract
+  │                                │                          │   (ranked + 2 wallets → Game Hub start_game)
+  │  ┌─ 30-second rounds ───────┐  │                          │
   │  │ Client sends inputs ────→│  │                          │
   │  │ Server runs WASM sim 60Hz│  │                          │
   │  │ Server broadcasts state  │  │                          │
@@ -49,29 +50,22 @@ Browser                          Server                    Blockchain
   │                                │                          │
   │←── ended(winner, scores) ──────┤                          │
   │                                ├─ Store transcript        │
-  │                                ├─ Generate ZK proof ────┐ │
-  │                                │  (worker or Boundless) │ │
-  │                                ├─ settle_match(seal) ──→│ │ 
-  │                                │                        └→│ Verifier → Game Hub
-  │←── Settlement confirmed ───────┤                          │
+  │                                ├─ finish_match(winner,  ─→│ Pura Vida Clash contract
+  │                                │   score, transcript_hash)│   (in hub → Game Hub end_game)
+  │←── history shows both TXs ─────┤                          │
 ```
 
 ---
 
 ## Authority Model
 
-**Online multiplayer (current):**
 - Server runs authoritative sim at 60Hz
 - Clients send inputs, receive state snapshots
 - Client-side prediction with rollback reconciliation
-- Server records full input transcript for ZK proving
+- Server records the full input transcript of every round
 - "Favor the victim" netcode: hits resolved on server's current state, never rewound
-
-**ZK settlement:**
-- Transcript feeds RISC Zero prover (identical Rust sim in zkVM)
-- Groth16 proof submitted to Soroban contract
-- Contract verifies proof, calls Game Hub `end_game(winner)`
-- No trust required in the server — proof is cryptographic
+- The server signs every on-chain record with the contract admin key. The record makes results public and auditable:
+  anyone can hash the transcript, compare it with `transcript_hash` and replay it with the engine
 
 ---
 
@@ -81,40 +75,28 @@ Browser                          Server                    Blockchain
 - All state changes occur per tick — no variable time deltas
 - Inputs are bound to tick numbers
 - Missing inputs reuse previous tick's input (deterministic rule)
-- Rounds last 1800 ticks (30 seconds), best of 3 rounds per match
+- Rounds last 1800 ticks (30 seconds); ranked is best of 3, casual best of 5
 
 ---
 
 ## On-Chain Architecture
 
 ```
-┌─────────────┐     start_game()     ┌──────────────┐
-│  Pura Vida Clash    │ ──────────────────→  │  Game Hub     │
-│  Contract    │                      │  (Testnet)    │
-│              │     end_game()       │               │
-│              │ ──────────────────→  │               │
-└──────┬───────┘                      └───────────────┘
-       │
-       │  verify(seal, image_id, journal_digest)
-       ▼
-┌──────────────┐
-│  Groth16     │
-│  Verifier    │  Nethermind stellar-risc0-verifier
-│  (BN254)     │  Protocol 25 native pairing
-└──────────────┘
+┌──────────────────┐   start_game() (ranked, 2 wallets)   ┌──────────────┐
+│ Pura Vida Clash  │ ───────────────────────────────────→ │  Game Hub     │
+│ contract         │   end_game()                         │  (Testnet)    │
+│ (match registry) │ ───────────────────────────────────→ │               │
+└──────────────────┘                                      └──────────────┘
 ```
 
----
+| Function | Who | What |
+|---|---|---|
+| `start_match(session_id, mode, player1, player2, wallet1?, wallet2?, vs_bot)` | admin | Opens the record; casual or ranked |
+| `finish_match(session_id, winner, score1, score2, transcript_hash)` | admin | Closes it with the result |
+| `cancel_match(session_id)` | admin | Removes a record that never got a result |
+| `get_match(session_id)` / `match_count()` | anyone | Read the records |
 
-## ZK Integration
-
-**RISC Zero zkVM** replays the deterministic sim inside a zero-knowledge virtual machine. The guest program executes the identical Rust game logic (fixed-point i32 arithmetic) and commits the match result as a 76-byte journal.
-
-**Groth16 compression** converts the RISC Zero STARK proof into a 256-byte Groth16 proof verifiable on Soroban via BN254 pairing (Protocol 25).
-
-**Boundless** is an optional proving marketplace — submit the transcript, receive a Groth16 proof back without running local hardware.
-
-See [ZK_SETTLEMENT.md](ZK_SETTLEMENT.md) for the full settlement flow and journal layout.
+Records live in persistent storage with a ~30-day TTL that the server extends.
 
 ---
 
@@ -130,7 +112,7 @@ BotLobbyManager
   └─ Watch human-created rooms → add bot after 5s if no human joins
 
 BotAI
-  ├─ Continuous difficulty: 0.0 (easy) → 0.5 (medium) → 1.0 (hard)
+  ├─ Levels: easy, normal, hard, super (picked in the lobby) or continuous 0.0–1.0
   ├─ Parameters interpolated: dodgeChance, shootChance, decisionInterval, etc.
   ├─ Platform navigation state machine (approach → jump → land)
   └─ Taunts opponent 50% of rounds won

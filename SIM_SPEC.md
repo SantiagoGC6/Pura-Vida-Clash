@@ -1,6 +1,6 @@
 # Sim Spec — Deterministic Simulation
 
-The simulation must be pure, deterministic, and replayable from a transcript. The single source of truth is the Rust fixed-point i32 implementation in `services/prover/core/src/fp.rs`, compiled to WASM (client/server) and RISC-V (zkVM guest). A legacy TypeScript implementation exists for type definitions and constants.
+The simulation must be pure, deterministic, and replayable from a transcript. The single source of truth is the Rust fixed-point i32 implementation in `services/engine/core/src/fp.rs`, compiled to WASM for the client and the server. A legacy TypeScript implementation exists for type definitions and constants.
 
 ---
 
@@ -89,7 +89,7 @@ interface Player {
 step_mut(state: &mut State, inputs: &[FpInput; 2], map: &Map)
 ```
 
-The function mutates state in-place. Previous buttons are stored inside `state.prev_buttons` (not passed separately). The missing-input rule (reuse T-1 if absent) is handled by the caller (server/prover), not inside `step_mut`. Per-match config (`cfgMatchDuration`, `cfgSuddenDeath`) is embedded in State, not passed as a separate config argument.
+The function mutates state in-place. Previous buttons are stored inside `state.prev_buttons` (not passed separately). The missing-input rule (reuse T-1 if absent) is handled by the caller (server or replay tool), not inside `step_mut`. Per-match config (`cfgMatchDuration`, `cfgSuddenDeath`) is embedded in State, not passed as a separate config argument.
 
 Sub-step order (matches `fp.rs` exactly):
 
@@ -132,12 +132,11 @@ Given identical match params (seed, map, config) and full input transcript (up t
 
 ---
 
-## ZK Provability
+## Engine constraints
 
-- Up to 1800 ticks per round replayed inside RISC Zero zkVM (not Noir)
-- Fixed-point i32 with 8 fractional bits (256 = 1.0) for zkVM efficiency
-- Bounded loops, fixed array sizes (2 players, 24 max projectiles, 4 max pickups)
+- Up to 1800 ticks per round
+- Fixed-point i32 with 8 fractional bits (256 = 1.0): identical results on every platform
+- Bounded loops, fixed array sizes (2 players, 24 max projectiles, 4 max pickups, 8 platforms)
 - Zero heap allocations in the hot path — all arrays are fixed-size
-- `step_mut` mutates in-place (no copies) for minimal cycle count
-- Single Rust fixed-point i32 implementation compiled to WASM and RISC-V
-- Cross-validation tests ensure WASM and zkVM produce identical outcomes
+- `step_mut` mutates in-place (no copies)
+- Single Rust implementation compiled to WASM for client prediction, server simulation and replays

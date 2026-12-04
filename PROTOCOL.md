@@ -104,4 +104,4 @@ input[T] = input[T-1]
 This rule must be identical across:
 - client prediction
 - server sim
-- ZK replay
+- transcript replay (anyone checking a recorded match)
