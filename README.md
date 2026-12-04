@@ -46,12 +46,7 @@ No hay apuestas, tokens ni NFT.
 Contrato (Stellar testnet):
 [`CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM`](https://stellar.expert/explorer/testnet/contract/CD3JRWQZCJEQMLBHPRD6ARYOFI56H7M27FJEVO5UJETAUC7UPQK3HUBM)
 
-> Derivado de [chickenz](https://github.com/ashfrancis/chickenz), de Ash Francis (MIT).
-> Misma jugabilidad y lógica ZK; marca, personajes, armas, gráficos y audio propios.
-> Tipografías Geist, Geist Mono y Geist Pixel (OFL, licencia en `apps/client/public/fonts`).
->
-> Los nombres internos (`puravidaclash`, carpetas, crates, contrato) se conservan: cambiarlos alteraría
-> el image ID del guest que ya está fijado en el contrato desplegado.
+
 
 ## Jugar
 
