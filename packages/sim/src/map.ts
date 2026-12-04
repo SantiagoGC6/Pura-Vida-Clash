@@ -234,10 +234,10 @@ export const MARKET: GameMap = {
   ],
 };
 
-/** The sims (TS, Rust and the ZK guest) hold at most this many platforms: any extra one would
- *  be drawn but not collide. Changing it in Rust changes the guest image ID. */
+/** The sims (TS and Rust/WASM) hold at most this many platforms: any extra one would
+ *  be drawn but not collide. */
 export const MAX_PLATFORMS = 8;
 
-/** Pool of maps for round rotation. Index 0 is the arena the ZK guest proves, so ranked always
- *  uses it. Indices are stored in replays: append only. Names and art: STAGES in @puravidaclash/config. */
+/** Pool of maps for round rotation, for every mode.
+ *  Indices are stored in replays: append only. Names and art: STAGES in @puravidaclash/config. */
 export const MAP_POOL: GameMap[] = [ARENA, TOWERS, BRIDGES, BEACH, REEF, SUMMIT, FALLS, MARKET];

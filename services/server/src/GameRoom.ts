@@ -28,7 +28,7 @@ export interface SocketData {
 type GameSocket = ServerWebSocket<SocketData>;
 
 const STATE_BROADCAST_INTERVAL = 1; // send state every tick (60Hz) for minimal remote player delay
-// Ranked: best-of-3 (ZK proof compatibility), Casual: best-of-5
+// Ranked: best-of-3, Casual: best-of-5
 const RANKED_TOTAL_ROUNDS = 3;
 const RANKED_WINS_NEEDED = 2;
 const CASUAL_TOTAL_ROUNDS = 5;
@@ -93,6 +93,8 @@ export class GameRoom {
   private _startTxHash: string | null = null;
   /** DB match ID — set once match record is created, used for late async updates */
   matchRecordId: string | null = null;
+  /** Pending or finished start_match transaction (resolves to its hash, or null). */
+  chainStart: Promise<string | null> | null = null;
   private disconnectedPlayers = new Set<number>();
 
   constructor(
@@ -329,39 +331,6 @@ export class GameRoom {
     if (idx >= 0) this.spectatorSockets.splice(idx, 1);
   }
 
-  /** Convert TS map (camelCase) to Rust ProverInput format (snake_case). */
-  private static toProverMap(map: GameMap) {
-    return {
-      width: map.width,
-      height: map.height,
-      platforms: map.platforms,
-      spawn_points: map.spawnPoints,
-      weapon_spawn_points: map.weaponSpawnPoints,
-    };
-  }
-
-  /** Return transcript for proving (both winning rounds in multi-round format). */
-  getTranscript() {
-    // Determine the match winner
-    const matchWinner = this.roundWins[0] >= this.winsNeeded ? 0 : 1;
-
-    // Extract transcripts from rounds the match winner won
-    const winningRounds = this.roundTranscripts.filter((r) => r.winner === matchWinner);
-
-    return {
-      config: {
-        seed: this.seed,
-        map: GameRoom.toProverMap(this.currentMap),
-        player_count: 2,
-        tick_rate: TICK_RATE,
-        initial_lives: 1,
-        match_duration_ticks: 1800,
-        sudden_death_start_tick: 1200,
-      },
-      rounds: winningRounds.map((r) => r.transcript),
-    };
-  }
-
   /** Return all rounds' transcripts for replay. */
   getFullTranscript() {
     const usernames: [string, string] = [
@@ -390,17 +359,12 @@ export class GameRoom {
       [this.mapOrder[i]!, this.mapOrder[j]!] = [this.mapOrder[j]!, this.mapOrder[i]!];
     }
 
-    // Do not open two casual matches in a row on the same arena
+    // Do not open two matches in a row on the same arena
     if (this.mapOrder[0] === lastOpeningMap) {
       [this.mapOrder[0], this.mapOrder[1]] = [this.mapOrder[1]!, this.mapOrder[0]!];
     }
 
-    // Ranked: force arena map (only map the ZK prover supports)
-    if (this.mode === "ranked") {
-      this.mapOrder = [0, 0, 0];
-    }
-
-    if (this.mode !== "ranked") lastOpeningMap = this.mapOrder[0]!;
+    lastOpeningMap = this.mapOrder[0]!;
 
     // Auto-generate guest names for players without usernames
     for (const ws of this.sockets) {
@@ -570,7 +534,7 @@ export class GameRoom {
       }
     }
 
-    // Record for transcript (strip Taunt bit — cosmetic only, not part of ZK proof)
+    // Record for transcript (strip Taunt bit — cosmetic only, does not affect the sim)
     const TAUNT_MASK = ~16;
     this.transcript.push([
       { ...this.accInput[0], buttons: this.accInput[0].buttons & TAUNT_MASK },
@@ -723,8 +687,7 @@ export class GameRoom {
       this.pendingTimeouts.push(
         setTimeout(() => {
           if (this._status !== "playing") return;
-          // Ranked: keep same seed across rounds so on-chain seedCommit matches the proof
-          if (this.mode !== "ranked") this.seed = Date.now() >>> 0;
+          this.seed = Date.now() >>> 0;
           const roundStartMsg = {
             round: this.currentRound,
             seed: this.seed,

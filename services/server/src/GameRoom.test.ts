@@ -2,6 +2,7 @@
 import { describe, expect, test, mock, beforeEach } from "bun:test";
 import type { ServerWebSocket } from "bun";
 import type { SocketData } from "./GameRoom";
+import { MAP_POOL } from "@puravidaclash/sim";
 
 // ── Mock WasmState ─────────────────────────────────────────────
 // We need to mock the WASM module before importing GameRoom, because
@@ -1057,43 +1058,6 @@ describe("GameRoom", () => {
     });
   });
 
-  // ── getTranscript ──────────────────────────────────────────
-
-  describe("getTranscript", () => {
-    test("returns transcript config and rounds array", () => {
-      const creator = createFakeSocket({ username: "P1" });
-      const room = new GameRoom("r1", "Room", creator);
-
-      const joiner = createFakeSocket({ username: "P2" });
-      room.addPlayer(joiner);
-
-      const t = room.getTranscript();
-      expect(t.config).toBeDefined();
-      expect(t.config.player_count).toBe(2);
-      expect(t.config.tick_rate).toBe(60);
-      expect(t.config.initial_lives).toBe(1);
-      expect(t.config.match_duration_ticks).toBe(1800);
-      expect(t.config.sudden_death_start_tick).toBe(1200);
-      expect(Array.isArray(t.rounds)).toBe(true);
-    });
-
-    test("transcript config has snake_case map fields", () => {
-      const creator = createFakeSocket({ username: "P1" });
-      const room = new GameRoom("r1", "Room", creator);
-
-      const joiner = createFakeSocket({ username: "P2" });
-      room.addPlayer(joiner);
-
-      const t = room.getTranscript();
-      const map = t.config.map;
-      expect(map.width).toBeDefined();
-      expect(map.height).toBeDefined();
-      expect(map.platforms).toBeDefined();
-      expect(map.spawn_points).toBeDefined();
-      expect(map.weapon_spawn_points).toBeDefined();
-    });
-  });
-
   // ── Ranked vs Casual round settings ────────────────────────
 
   describe("round settings", () => {
@@ -1119,7 +1083,7 @@ describe("GameRoom", () => {
       expect(msg.totalRounds).toBe(3);
     });
 
-    test("ranked mode forces map 0 (arena) for all rounds", () => {
+    test("ranked mode plays on a valid arena", () => {
       const creator = createFakeSocket({ username: "P1" });
       const room = new GameRoom("r1", "Room", creator, false, "ranked");
 
@@ -1127,7 +1091,8 @@ describe("GameRoom", () => {
       room.addPlayer(joiner);
 
       const msg = getMessagesByType(creator, "matched")[0] as any;
-      expect(msg.mapIndex).toBe(0);
+      expect(msg.mapIndex).toBeGreaterThanOrEqual(0);
+      expect(msg.mapIndex).toBeLessThan(MAP_POOL.length);
     });
   });
 
