@@ -17,7 +17,7 @@
     "test:rust": "cd services/engine && cargo test && cd ../../contracts/puravidaclash && cargo test",
     "test:coverage": "bun test --coverage ./services/server/src/ ./packages/sim/",
     "typecheck": "tsc -b packages/sim && tsc --noEmit -p apps/client && bun build services/server/src/index.ts --outdir /tmp/puravidaclash-typecheck --target bun",
-    "build:wasm": "cd services/engine/wasm && wasm-pack build --target web",
+    "build:wasm": "cd services/engine/wasm && wasm-pack build --target web && : > pkg/.gitignore",
     "lint": "eslint packages/sim/src apps/client/src services/server/src",
     "lint:fix": "eslint --fix packages/sim/src apps/client/src services/server/src",
     "lint:docs": "markdownlint-cli2 '**/*.md' '!node_modules' '!**/node_modules' '!**/target' '!**/pkg'",
