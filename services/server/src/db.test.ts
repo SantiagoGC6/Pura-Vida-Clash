@@ -4,23 +4,18 @@ import {
   insertMatch,
   getMatchById,
   getRecentMatches,
-  updateProofStatus,
+  updateChainStatus,
   updateElo,
   getLeaderboard,
   getPlayerStats,
   updateStartTxHash,
-  updateSettleTxHash,
-  updateProofTimestamps,
+  updateFinishTxHash,
   updateMatchStartTime,
   updateWalletVerified,
   saveTranscript,
   getTranscriptByRoomId,
   getTranscriptByMatchId,
-  saveProverTranscript,
-  getProverTranscript,
   updateTranscriptCid,
-  updateBoundlessRequestId,
-  updateBoundlessTxHash,
   markBotVsBot,
   pruneBotVsBotTranscripts,
   getCasualElo,
@@ -29,7 +24,7 @@ import {
   getTotals,
   TALLY_CAPS,
 } from "./db";
-import type { MatchRecord, ProofArtifacts } from "./db";
+import type { MatchRecord } from "./db";
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -52,7 +47,7 @@ function makeMatch(overrides: Partial<MatchRecord> = {}): MatchRecord {
     winner: 0,
     scores: [3, 1],
     timestamp: Date.now(),
-    proofStatus: "none",
+    chainStatus: "none",
     roomId: `room-${id}`,
     mode: "casual",
     ...overrides,
@@ -95,7 +90,7 @@ describe("insertMatch + getMatchById", () => {
     expect(retrieved!.player2).toBe(match.player2);
     expect(retrieved!.winner).toBe(match.winner);
     expect(retrieved!.scores).toEqual(match.scores);
-    expect(retrieved!.proofStatus).toBe("none");
+    expect(retrieved!.chainStatus).toBe("none");
     expect(retrieved!.mode).toBe("casual");
   });
 
@@ -127,12 +122,13 @@ describe("insertMatch + getMatchById", () => {
     expect(getMatchById(ranked.id)!.mode).toBe("ranked");
   });
 
-  test("preserves start_tx_hash and settle_tx_hash", () => {
-    const match = makeMatch({ startTxHash: "abc123", settleTxHash: "def456" });
+  test("preserves start/finish tx hashes and transcript hash", () => {
+    const match = makeMatch({ startTxHash: "abc123", finishTxHash: "def456", transcriptHash: "ff00" });
     insertMatch(match);
     const retrieved = getMatchById(match.id);
     expect(retrieved!.startTxHash).toBe("abc123");
-    expect(retrieved!.settleTxHash).toBe("def456");
+    expect(retrieved!.finishTxHash).toBe("def456");
+    expect(retrieved!.transcriptHash).toBe("ff00");
   });
 
   test("wallet fields default to empty string", () => {
@@ -178,52 +174,17 @@ describe("getRecentMatches", () => {
   });
 });
 
-// ── updateProofStatus ─────────────────────────────────────────
+// ── updateChainStatus ─────────────────────────────────────────
 
-describe("updateProofStatus", () => {
-  test("updates status without artifacts", () => {
+describe("updateChainStatus", () => {
+  test("transitions through every on-chain status", () => {
     const match = makeMatch();
     insertMatch(match);
-
-    updateProofStatus(match.id, "pending");
-    expect(getMatchById(match.id)!.proofStatus).toBe("pending");
-
-    updateProofStatus(match.id, "proving");
-    expect(getMatchById(match.id)!.proofStatus).toBe("proving");
-  });
-
-  test("updates status with artifacts", () => {
-    const match = makeMatch();
-    insertMatch(match);
-
-    const artifacts: ProofArtifacts = {
-      seal: "0xseal123",
-      journal: "0xjournal456",
-      imageId: "0ximage789",
-    };
-
-    updateProofStatus(match.id, "verified", artifacts);
-    const retrieved = getMatchById(match.id)!;
-    expect(retrieved.proofStatus).toBe("verified");
-    expect(retrieved.proofArtifacts).toEqual(artifacts);
-  });
-
-  test("transitions through all valid statuses", () => {
-    const match = makeMatch();
-    insertMatch(match);
-
-    const statuses: MatchRecord["proofStatus"][] = ["none", "pending", "proving", "verified", "settled"];
+    const statuses: MatchRecord["chainStatus"][] = ["pending", "recorded", "failed", "none"];
     for (const status of statuses) {
-      updateProofStatus(match.id, status);
-      expect(getMatchById(match.id)!.proofStatus).toBe(status);
+      updateChainStatus(match.id, status);
+      expect(getMatchById(match.id)!.chainStatus).toBe(status);
     }
-  });
-
-  test("proofArtifacts is undefined when not set", () => {
-    const match = makeMatch();
-    insertMatch(match);
-    const retrieved = getMatchById(match.id)!;
-    expect(retrieved.proofArtifacts).toBeUndefined();
   });
 });
 
@@ -392,21 +353,11 @@ describe("timeline updates", () => {
     expect(getMatchById(match.id)!.startTxHash).toBe("tx-start-hash");
   });
 
-  test("updateSettleTxHash sets hash", () => {
+  test("updateFinishTxHash sets hash", () => {
     const match = makeMatch();
     insertMatch(match);
-    updateSettleTxHash(match.id, "tx-settle-hash");
-    expect(getMatchById(match.id)!.settleTxHash).toBe("tx-settle-hash");
-  });
-
-  test("updateProofTimestamps sets all three fields", () => {
-    const match = makeMatch();
-    insertMatch(match);
-    updateProofTimestamps(match.id, 1000, 2000, "local");
-    const retrieved = getMatchById(match.id)!;
-    expect(retrieved.proofRequestedAt).toBe(1000);
-    expect(retrieved.proofCompletedAt).toBe(2000);
-    expect(retrieved.proofSource).toBe("local");
+    updateFinishTxHash(match.id, "tx-finish-hash");
+    expect(getMatchById(match.id)!.finishTxHash).toBe("tx-finish-hash");
   });
 
   test("updateMatchStartTime sets time", () => {
@@ -488,32 +439,7 @@ describe("getTranscriptByRoomId", () => {
   });
 });
 
-// ── Prover transcript ─────────────────────────────────────────
-
-describe("saveProverTranscript + getProverTranscript", () => {
-  test("saves and retrieves prover transcript", () => {
-    const match = makeMatch();
-    insertMatch(match);
-
-    const proverData = { proof: "data", cycles: 234000 };
-    saveProverTranscript(match.id, proverData);
-
-    const retrieved = getProverTranscript(match.id);
-    expect(retrieved).toEqual(proverData);
-  });
-
-  test("returns null when no prover transcript exists", () => {
-    const match = makeMatch();
-    insertMatch(match);
-    expect(getProverTranscript(match.id)).toBeNull();
-  });
-
-  test("returns null for non-existent match", () => {
-    expect(getProverTranscript("non-existent")).toBeNull();
-  });
-});
-
-// ── Boundless + CID ──────────────────────────────────────────
+// ── IPFS CID ──────────────────────────────────────────
 
 describe("updateTranscriptCid", () => {
   test("sets transcript CID on match", () => {
@@ -521,24 +447,6 @@ describe("updateTranscriptCid", () => {
     insertMatch(match);
     updateTranscriptCid(match.id, "QmTestCid123");
     expect(getMatchById(match.id)!.transcriptCid).toBe("QmTestCid123");
-  });
-});
-
-describe("updateBoundlessRequestId", () => {
-  test("sets boundless request ID", () => {
-    const match = makeMatch();
-    insertMatch(match);
-    updateBoundlessRequestId(match.id, "req-abc123");
-    expect(getMatchById(match.id)!.boundlessRequestId).toBe("req-abc123");
-  });
-});
-
-describe("updateBoundlessTxHash", () => {
-  test("sets boundless tx hash", () => {
-    const match = makeMatch();
-    insertMatch(match);
-    updateBoundlessTxHash(match.id, "0xdeadbeef");
-    expect(getMatchById(match.id)!.boundlessTxHash).toBe("0xdeadbeef");
   });
 });
 

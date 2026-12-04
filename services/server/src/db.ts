@@ -15,34 +15,27 @@ export interface MatchRecord {
   winner: number;
   scores: [number, number];
   timestamp: number;
-  proofStatus: "none" | "pending" | "proving" | "verified" | "settled";
+  /** On-chain record: none (not sent), pending (being written), recorded, failed. */
+  chainStatus: ChainStatus;
   roomId: string;
   mode: string;
-  proofArtifacts?: { seal: string; journal: string; imageId: string };
   matchStartTime?: number;
-  proofRequestedAt?: number;
-  proofCompletedAt?: number;
-  proofSource?: string;
+  /** SHA-256 of the full transcript, as stored on-chain. */
+  transcriptHash?: string;
   startTxHash?: string;
-  settleTxHash?: string;
+  finishTxHash?: string;
   wallet1Verified?: boolean;
   wallet2Verified?: boolean;
   transcriptCid?: string;
-  boundlessRequestId?: string;
-  boundlessTxHash?: string;
 }
+
+export type ChainStatus = "none" | "pending" | "recorded" | "failed";
 
 export interface LeaderboardEntry {
   name: string;
   elo: number;
   wins: number;
   losses: number;
-}
-
-export interface ProofArtifacts {
-  seal: string;
-  journal: string;
-  imageId: string;
 }
 
 // ── Database init ─────────────────────────────────────────
@@ -66,10 +59,7 @@ db.exec(`
     score1 INTEGER,
     score2 INTEGER,
     timestamp INTEGER,
-    proof_status TEXT DEFAULT 'none',
-    proof_seal TEXT,
-    proof_journal TEXT,
-    proof_image_id TEXT,
+    chain_status TEXT DEFAULT 'none',
     room_id TEXT,
     mode TEXT DEFAULT 'casual'
   );
@@ -99,52 +89,40 @@ db.exec(`
 `);
 
 // ── Schema migrations ─────────────────────────────────────
-// Tracked via PRAGMA user_version. Each entry maps to a version number (1-based).
-// Existing DBs with untracked columns will have try-catch applied, then version set.
+// Each statement is idempotent in effect: adding a column that exists throws and is ignored,
+// so every one runs on every start and old databases pick up new columns.
 const migrations = [
   "ALTER TABLE matches ADD COLUMN match_start_time INTEGER",
-  "ALTER TABLE matches ADD COLUMN proof_requested_at INTEGER",
-  "ALTER TABLE matches ADD COLUMN proof_completed_at INTEGER",
-  "ALTER TABLE matches ADD COLUMN proof_source TEXT",
   "ALTER TABLE matches ADD COLUMN start_tx_hash TEXT",
-  "ALTER TABLE matches ADD COLUMN settle_tx_hash TEXT",
   "ALTER TABLE matches ADD COLUMN wallet1_verified INTEGER DEFAULT 0",
   "ALTER TABLE matches ADD COLUMN wallet2_verified INTEGER DEFAULT 0",
   "ALTER TABLE matches ADD COLUMN transcript_data TEXT",
   "ALTER TABLE matches ADD COLUMN transcript_cid TEXT",
-  "ALTER TABLE matches ADD COLUMN boundless_request_id TEXT",
-  "ALTER TABLE matches ADD COLUMN boundless_tx_hash TEXT",
   "ALTER TABLE matches ADD COLUMN bot_vs_bot INTEGER DEFAULT 0",
-  "ALTER TABLE matches ADD COLUMN prover_transcript_data TEXT",
   "ALTER TABLE matches ADD COLUMN match_status TEXT DEFAULT 'completed'",
+  "ALTER TABLE matches ADD COLUMN chain_status TEXT DEFAULT 'none'",
+  "ALTER TABLE matches ADD COLUMN transcript_hash TEXT",
+  "ALTER TABLE matches ADD COLUMN finish_tx_hash TEXT",
   "CREATE INDEX IF NOT EXISTS idx_matches_timestamp ON matches(timestamp)",
   "CREATE INDEX IF NOT EXISTS idx_player_stats_elo ON player_stats(elo)",
 ];
-
-{
-  const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
-  const currentVersion = row.user_version;
-  for (let i = currentVersion; i < migrations.length; i++) {
-    try {
-      db.exec(migrations[i]!);
-    } catch {
-      /* column already exists on pre-versioned databases */
-    }
-  }
-  if (currentVersion < migrations.length) {
-    db.exec(`PRAGMA user_version=${migrations.length}`);
+for (const m of migrations) {
+  try {
+    db.exec(m);
+  } catch {
+    /* column already exists */
   }
 }
 
 // ── Prepared statements ───────────────────────────────────
 
 const stmtInsert = db.prepare(`
-  INSERT OR REPLACE INTO matches (id, session_id, room_name, player1, player2, wallet1, wallet2, winner, score1, score2, timestamp, proof_status, room_id, mode, start_tx_hash, settle_tx_hash, match_status)
-  VALUES ($id, $sessionId, $roomName, $player1, $player2, $wallet1, $wallet2, $winner, $score1, $score2, $timestamp, $proofStatus, $roomId, $mode, $startTxHash, $settleTxHash, 'completed')
+  INSERT OR REPLACE INTO matches (id, session_id, room_name, player1, player2, wallet1, wallet2, winner, score1, score2, timestamp, chain_status, room_id, mode, start_tx_hash, finish_tx_hash, transcript_hash, match_status)
+  VALUES ($id, $sessionId, $roomName, $player1, $player2, $wallet1, $wallet2, $winner, $score1, $score2, $timestamp, $chainStatus, $roomId, $mode, $startTxHash, $finishTxHash, $transcriptHash, 'completed')
 `);
 
 const stmtInsertDraft = db.prepare(`
-  INSERT OR IGNORE INTO matches (id, session_id, room_name, player1, player2, wallet1, wallet2, winner, score1, score2, timestamp, proof_status, room_id, mode, match_start_time, match_status)
+  INSERT OR IGNORE INTO matches (id, session_id, room_name, player1, player2, wallet1, wallet2, winner, score1, score2, timestamp, chain_status, room_id, mode, match_start_time, match_status)
   VALUES ($id, $sessionId, $roomName, $player1, $player2, $wallet1, $wallet2, -1, 0, 0, $now, 'none', $roomId, $mode, $matchStartTime, 'in_progress')
 `);
 
@@ -152,13 +130,8 @@ const stmtAbandonStale = db.prepare(`
   UPDATE matches SET match_status = 'abandoned' WHERE match_status = 'in_progress'
 `);
 
-const stmtUpdateProof = db.prepare(`
-  UPDATE matches SET proof_status = $status, proof_seal = $seal, proof_journal = $journal, proof_image_id = $imageId
-  WHERE id = $id
-`);
-
-const stmtUpdateStatus = db.prepare(`
-  UPDATE matches SET proof_status = $status WHERE id = $id
+const stmtUpdateChainStatus = db.prepare(`
+  UPDATE matches SET chain_status = $status WHERE id = $id
 `);
 
 const stmtGetRecent = db.prepare(`
@@ -196,24 +169,17 @@ interface MatchRow {
   score1: number;
   score2: number;
   timestamp: number;
-  proof_status: string;
-  proof_seal: string | null;
-  proof_journal: string | null;
-  proof_image_id: string | null;
+  chain_status: string | null;
   room_id: string;
   mode: string;
   match_start_time: number | null;
-  proof_requested_at: number | null;
-  proof_completed_at: number | null;
-  proof_source: string | null;
   start_tx_hash: string | null;
-  settle_tx_hash: string | null;
+  finish_tx_hash: string | null;
+  transcript_hash: string | null;
   wallet1_verified: number;
   wallet2_verified: number;
   transcript_data: string | null;
   transcript_cid: string | null;
-  boundless_request_id: string | null;
-  boundless_tx_hash: string | null;
 }
 
 interface PlayerRow {
@@ -229,7 +195,7 @@ interface TranscriptRow {
 
 // ── Helpers ───────────────────────────────────────────────
 
-const VALID_PROOF_STATUSES = new Set(["none", "pending", "proving", "verified", "settled"]);
+const VALID_CHAIN_STATUSES = new Set<string>(["none", "pending", "recorded", "failed"]);
 
 function rowToMatch(row: MatchRow): MatchRecord {
   const record: MatchRecord = {
@@ -243,28 +209,17 @@ function rowToMatch(row: MatchRow): MatchRecord {
     winner: row.winner,
     scores: [row.score1, row.score2],
     timestamp: row.timestamp,
-    proofStatus: VALID_PROOF_STATUSES.has(row.proof_status) ? (row.proof_status as MatchRecord["proofStatus"]) : "none",
+    chainStatus: VALID_CHAIN_STATUSES.has(row.chain_status ?? "") ? (row.chain_status as ChainStatus) : "none",
     roomId: row.room_id,
     mode: row.mode,
   };
-  if (row.proof_seal && row.proof_journal && row.proof_image_id) {
-    record.proofArtifacts = {
-      seal: row.proof_seal,
-      journal: row.proof_journal,
-      imageId: row.proof_image_id,
-    };
-  }
   if (row.match_start_time) record.matchStartTime = row.match_start_time;
-  if (row.proof_requested_at) record.proofRequestedAt = row.proof_requested_at;
-  if (row.proof_completed_at) record.proofCompletedAt = row.proof_completed_at;
-  if (row.proof_source) record.proofSource = row.proof_source;
   if (row.start_tx_hash) record.startTxHash = row.start_tx_hash;
-  if (row.settle_tx_hash) record.settleTxHash = row.settle_tx_hash;
+  if (row.finish_tx_hash) record.finishTxHash = row.finish_tx_hash;
+  if (row.transcript_hash) record.transcriptHash = row.transcript_hash;
   record.wallet1Verified = !!row.wallet1_verified;
   record.wallet2Verified = !!row.wallet2_verified;
   if (row.transcript_cid) record.transcriptCid = row.transcript_cid;
-  if (row.boundless_request_id) record.boundlessRequestId = row.boundless_request_id;
-  if (row.boundless_tx_hash) record.boundlessTxHash = row.boundless_tx_hash;
   return record;
 }
 
@@ -287,11 +242,12 @@ export function insertMatch(record: MatchRecord): void {
     $score1: record.scores[0],
     $score2: record.scores[1],
     $timestamp: record.timestamp,
-    $proofStatus: record.proofStatus,
+    $chainStatus: record.chainStatus,
     $roomId: record.roomId,
     $mode: record.mode,
     $startTxHash: record.startTxHash || null,
-    $settleTxHash: record.settleTxHash || null,
+    $finishTxHash: record.finishTxHash || null,
+    $transcriptHash: record.transcriptHash || null,
   });
 }
 
@@ -335,22 +291,8 @@ export function abandonStaleMatches(): number {
   return stmtAbandonStale.run().changes;
 }
 
-export function updateProofStatus(
-  matchId: string,
-  status: MatchRecord["proofStatus"],
-  artifacts?: ProofArtifacts,
-): void {
-  if (artifacts) {
-    stmtUpdateProof.run({
-      $id: matchId,
-      $status: status,
-      $seal: artifacts.seal,
-      $journal: artifacts.journal,
-      $imageId: artifacts.imageId,
-    });
-  } else {
-    stmtUpdateStatus.run({ $id: matchId, $status: status });
-  }
+export function updateChainStatus(matchId: string, status: ChainStatus): void {
+  stmtUpdateChainStatus.run({ $id: matchId, $status: status });
 }
 
 export function getRecentMatches(limit: number = 50): MatchRecord[] {
@@ -411,11 +353,7 @@ export function getPlayerStats(name: string): LeaderboardEntry | null {
 // ── Timeline update functions ────────────────────────────
 
 const stmtUpdateStartTx = db.prepare(`UPDATE matches SET start_tx_hash = $hash WHERE id = $id`);
-const stmtUpdateSettleTx = db.prepare(`UPDATE matches SET settle_tx_hash = $hash WHERE id = $id`);
-const stmtUpdateProofTimestamps = db.prepare(`
-  UPDATE matches SET proof_requested_at = $requestedAt, proof_completed_at = $completedAt, proof_source = $source
-  WHERE id = $id
-`);
+const stmtUpdateFinishTx = db.prepare(`UPDATE matches SET finish_tx_hash = $hash WHERE id = $id`);
 const stmtUpdateMatchStartTime = db.prepare(`UPDATE matches SET match_start_time = $time WHERE id = $id`);
 const stmtUpdateWalletVerified = db.prepare(`
   UPDATE matches SET wallet1_verified = $w1, wallet2_verified = $w2 WHERE id = $id
@@ -425,17 +363,8 @@ export function updateStartTxHash(matchId: string, hash: string) {
   stmtUpdateStartTx.run({ $id: matchId, $hash: hash });
 }
 
-export function updateSettleTxHash(matchId: string, hash: string) {
-  stmtUpdateSettleTx.run({ $id: matchId, $hash: hash });
-}
-
-export function updateProofTimestamps(matchId: string, requestedAt: number, completedAt: number, source: string) {
-  stmtUpdateProofTimestamps.run({
-    $id: matchId,
-    $requestedAt: requestedAt,
-    $completedAt: completedAt,
-    $source: source,
-  });
+export function updateFinishTxHash(matchId: string, hash: string) {
+  stmtUpdateFinishTx.run({ $id: matchId, $hash: hash });
 }
 
 export function updateMatchStartTime(matchId: string, time: number) {
@@ -487,43 +416,12 @@ export function getTranscriptByMatchId(matchId: string): object | null {
   }
 }
 
-const stmtSaveProverTranscript = db.prepare(`UPDATE matches SET prover_transcript_data = $data WHERE id = $id`);
-const stmtGetProverTranscript = db.prepare(`SELECT prover_transcript_data FROM matches WHERE id = $id`);
-
-export function saveProverTranscript(matchId: string, data: object) {
-  stmtSaveProverTranscript.run({ $id: matchId, $data: JSON.stringify(data) });
-}
-
-export function getProverTranscript(matchId: string): object | null {
-  const row = stmtGetProverTranscript.get({ $id: matchId }) as { prover_transcript_data: string | null } | null;
-  if (!row?.prover_transcript_data) return null;
-  try {
-    return JSON.parse(row.prover_transcript_data);
-  } catch {
-    return null;
-  }
-}
-
 // ── IPFS transcript CID ─────────────────────────────────
 
 const stmtUpdateTranscriptCid = db.prepare(`UPDATE matches SET transcript_cid = $cid WHERE id = $id`);
 
 export function updateTranscriptCid(matchId: string, cid: string) {
   stmtUpdateTranscriptCid.run({ $id: matchId, $cid: cid });
-}
-
-// ── Boundless request ID ─────────────────────────────────
-
-const stmtUpdateBoundlessRequestId = db.prepare(`UPDATE matches SET boundless_request_id = $rid WHERE id = $id`);
-
-export function updateBoundlessRequestId(matchId: string, requestId: string) {
-  stmtUpdateBoundlessRequestId.run({ $id: matchId, $rid: requestId });
-}
-
-const stmtUpdateBoundlessTxHash = db.prepare(`UPDATE matches SET boundless_tx_hash = $hash WHERE id = $id`);
-
-export function updateBoundlessTxHash(matchId: string, txHash: string) {
-  stmtUpdateBoundlessTxHash.run({ $id: matchId, $hash: txHash });
 }
 
 // ── Bot-vs-bot match tracking + transcript pruning ──────
