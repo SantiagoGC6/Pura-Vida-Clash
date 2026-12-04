@@ -70,8 +70,6 @@ Mercado Central. En todos los modos salen al azar y no se repiten dentro de la p
 Una partida abandonada sin resultado se cancela on-chain (`cancel_match`). Las exhibiciones bot contra bot del lobby no se
 registran.
 
-Detalle de la grabación en [TRANSCRIPT.md](TRANSCRIPT.md).
-
 ## Desplegar tu propio contrato
 
 ```bash
