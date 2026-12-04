@@ -12,7 +12,7 @@
     "@puravidaclash/sim": "workspace:*",
     "@stellar/stellar-sdk": "^14.5.0",
     "phaser": "^3.87.0",
-    "smart-account-kit": "^0.2.9"
+    "smart-account-kit": "^0.11.0"
   },
   "devDependencies": {
     "typescript": "^5.7.0",
