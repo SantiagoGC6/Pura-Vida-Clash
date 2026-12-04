@@ -1,5 +1,5 @@
 import type { MatchRecord } from "../types";
-import { escapeHtml, truncateAddress, formatTimeAgo, proofStatusLabel } from "./format";
+import { escapeHtml, truncateAddress, formatTimeAgo, chainStatusLabel } from "./format";
 import { getRegions } from "../net/regions";
 
 export interface TranscriptInput {
@@ -25,7 +25,6 @@ export interface TranscriptResponse {
 export interface MatchHistoryCallbacks {
   onReplay: (roomId: string, regionUrl?: string) => void;
   onDownload: (roomId: string, regionUrl?: string) => void;
-  onSettle: (matchId: string, regionUrl?: string) => void;
   onDetail: (matchId: string, regionUrl?: string) => void;
   onShare: (code: string, regionId: string, buttonEl: HTMLElement) => void;
   getActiveRegionId: () => string;
@@ -100,7 +99,6 @@ export function renderMatchHistory(
       m.mode === "ranked"
         ? `<span class="mode-badge ranked">Clasificada</span>`
         : `<span class="mode-badge casual">Casual</span>`;
-    const showSettle = m.mode === "ranked" && m.proofStatus === "verified" && callbacks.getConnectedAddress();
     el.innerHTML = `
       <div>
         <span class="match-players">${escapeHtml(m.player1)}${m.wallet1 ? ` <span class="match-wallet">${truncateAddress(m.wallet1)}</span>` : ""} vs ${escapeHtml(m.player2)}${m.wallet2 ? ` <span class="match-wallet">${truncateAddress(m.wallet2)}</span>` : ""}</span>
@@ -109,8 +107,7 @@ export function renderMatchHistory(
       </div>
       <div class="match-item-meta">
         <span class="match-time">${ago}</span>
-        <span class="proof-badge ${m.proofStatus}">${escapeHtml(proofStatusLabel(m.proofStatus))}</span>
-        ${showSettle ? `<button class="btn btn-sm btn-primary btn-settle" data-action="settle" data-match-id="${escapeHtml(m.id)}">Liquidar</button>` : ""}
+        <span class="chain-badge ${m.chainStatus}">${escapeHtml(chainStatusLabel(m.chainStatus))}</span>
         <button class="btn btn-sm btn-replay" data-action="replay" data-room-id="${escapeHtml(m.roomId)}">Repetición</button>
         <button class="btn btn-sm btn-share" data-action="share" data-room-id="${escapeHtml(m.roomId)}" data-region="${escapeHtml(m._regionId || callbacks.getActiveRegionId())}">Compartir</button>
         <button class="btn btn-sm btn-download" data-action="download" data-room-id="${escapeHtml(m.roomId)}">Descargar</button>
@@ -140,9 +137,6 @@ export function renderMatchHistory(
         }
         case "download":
           callbacks.onDownload(m.roomId, m._regionUrl);
-          break;
-        case "settle":
-          callbacks.onSettle(m.id, m._regionUrl);
           break;
       }
       return;

@@ -183,7 +183,7 @@ input::placeholder,
 
 /* Tags and badges */
 .mode-badge,
-.proof-badge,
+.chain-badge,
 .tl-badge,
 .region-badge,
 .room-status {
@@ -198,21 +198,20 @@ input::placeholder,
   text-decoration: none;
 }
 .mode-badge.ranked,
-.proof-badge.verified,
+.chain-badge.recorded,
 .region-badge.home {
   background: var(--pv-cobalt);
   color: var(--pv-white);
   border: 0;
 }
 .mode-badge.casual,
-.proof-badge.settled,
+.chain-badge.failed,
 .room-status.playing {
   background: var(--pv-ink);
   color: var(--pv-white);
   border: 0;
 }
-.proof-badge.pending,
-.proof-badge.proving,
+.chain-badge.pending,
 .room-status.waiting {
   background: var(--pv-lavender);
   color: var(--pv-ink);

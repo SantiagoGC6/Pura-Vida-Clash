@@ -666,7 +666,7 @@ void (async () => {
   regionManager.startPingRefresh();
 })();
 
-// ── Match Actions (replay, download, detail, settle) ─────────────────────────
+// ── Match Actions (replay, download, detail) ─────────────────────────────────
 
 const matchActions = initMatchActions({
   getGameScene,
@@ -674,7 +674,6 @@ const matchActions = initMatchActions({
   lobbyStatus,
   matchDetailOverlay,
   matchDetailBody,
-  matchHistoryList,
 });
 
 // ── Leaderboard ──────────────────────────────────────────────────────────────

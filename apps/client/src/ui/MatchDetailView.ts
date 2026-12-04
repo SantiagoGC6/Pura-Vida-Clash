@@ -2,13 +2,12 @@ import type { MatchRecord } from "../types";
 import {
   escapeHtml,
   truncateAddress,
-  proofStatusLabel,
+  chainStatusLabel,
   formatTimestamp,
   formatDuration,
   explorerTxUrl,
   explorerAccountUrl,
   explorerContractUrl,
-  GUEST_IMAGE_ID,
 } from "./format";
 
 function renderDataAvailability(m: MatchRecord): string {
@@ -19,27 +18,16 @@ function renderDataAvailability(m: MatchRecord): string {
       `<div class="dpg-row"><span class="dpg-label">Entrada (IPFS)</span><span class="dpg-value"><a href="${ipfsUrl}" target="_blank" rel="noopener">${escapeHtml(m.transcriptCid.slice(0, 16))}...</a></span></div>`,
     );
   }
-  // Program image ID (the zkVM guest binary hash)
-  rows.push(
-    `<div class="dpg-row"><span class="dpg-label">Program ID</span><span class="dpg-value" title="${GUEST_IMAGE_ID}">${GUEST_IMAGE_ID.slice(0, 16)}...</span></div>`,
-  );
-  if (m.boundlessTxHash) {
-    const etherscanUrl = `https://sepolia.etherscan.io/tx/${encodeURIComponent(m.boundlessTxHash)}`;
+  if (m.transcriptHash) {
     rows.push(
-      `<div class="dpg-row"><span class="dpg-label">TX de la prueba</span><span class="dpg-value"><a href="${etherscanUrl}" target="_blank" rel="noopener">${escapeHtml(m.boundlessTxHash.slice(0, 16))}...</a></span></div>`,
+      `<div class="dpg-row"><span class="dpg-label">Hash del transcript</span><span class="dpg-value" title="${escapeHtml(m.transcriptHash)}">${escapeHtml(m.transcriptHash.slice(0, 16))}...</span></div>`,
     );
   }
-  if (m.boundlessRequestId) {
-    const boundlessExplorerUrl = `https://explorer.boundless.network/orders/0x${m.boundlessRequestId}`;
-    rows.push(
-      `<div class="dpg-row"><span class="dpg-label">Orden Boundless</span><span class="dpg-value"><a href="${boundlessExplorerUrl}" target="_blank" rel="noopener">${escapeHtml(m.boundlessRequestId.slice(0, 16))}...</a></span></div>`,
-    );
-  }
-  if (rows.length <= 1) return ""; // only program ID, no proof data
+  if (rows.length === 0) return "";
   return `
     <div class="detail-section">
       <h3>Disponibilidad de datos</h3>
-      <div class="detail-proof-grid">
+      <div class="detail-grid">
         ${rows.join("")}
       </div>
     </div>
@@ -82,19 +70,13 @@ export function renderMatchDetail(m: MatchRecord, container: HTMLElement, callba
 
   addStep("Inicio", m.matchStartTime);
 
-  // On-chain start_match / start_game happen right after match starts
-  if (m.mode === "ranked" && m.startTxHash) {
-    addStep(
-      "start_match TX",
-      m.matchStartTime,
-      `<span class="tl-badge">Pura Vida Clash</span><a class="tl-link" href="${explorerTxUrl(m.startTxHash)}" target="_blank" rel="noopener">Ver TX</a>`,
-    );
-    addStep(
-      "start_game TX",
-      m.matchStartTime,
-      `<span class="tl-badge">Game Hub</span><a class="tl-link" href="${explorerTxUrl(m.startTxHash)}" target="_blank" rel="noopener">Ver TX</a>`,
-    );
-  }
+  const txLink = (hash: string) =>
+    `<a class="tl-link" href="${explorerTxUrl(hash)}" target="_blank" rel="noopener">Ver TX</a>`;
+  addStep(
+    "start_match en Stellar",
+    m.startTxHash ? m.matchStartTime : undefined,
+    m.startTxHash ? txLink(m.startTxHash) : "",
+  );
 
   if (m.timestamp) {
     const duration = m.matchStartTime
@@ -103,87 +85,22 @@ export function renderMatchDetail(m: MatchRecord, container: HTMLElement, callba
     addStep("Final", m.timestamp, duration);
   }
 
-  if (m.mode === "ranked") {
-    const boundlessTxLink = m.boundlessTxHash
-      ? `<a class="tl-link" href="https://sepolia.etherscan.io/tx/${encodeURIComponent(m.boundlessTxHash)}" target="_blank" rel="noopener">Ver TX</a>`
-      : "";
-    addStep(
-      "Prueba solicitada",
-      m.proofRequestedAt,
-      boundlessTxLink,
-      m.proofRequestedAt ? "done" : m.proofStatus !== "none" ? "active" : "pending",
-    );
-
-    if (m.proofCompletedAt) {
-      const proveDur = m.proofRequestedAt
-        ? `<span class="tl-duration">${formatDuration(m.proofRequestedAt, m.proofCompletedAt)}</span>`
-        : "";
-      const sourceLabel =
-        m.proofSource === "worker" ? "Servidor propio" : m.proofSource === "boundless" ? "Boundless" : m.proofSource;
-      const sourceBadge = sourceLabel ? `<span class="tl-badge">${escapeHtml(sourceLabel)}</span>` : "";
-      addStep("Prueba generada", m.proofCompletedAt, `${sourceBadge}${proveDur}`);
-      addStep("Prueba verificada", m.proofCompletedAt, "", "done");
-    } else if (m.proofStatus === "proving") {
-      const boundlessExtra = m.boundlessRequestId
-        ? `<a href="https://explorer.boundless.network/orders/0x${m.boundlessRequestId}" target="_blank" rel="noopener" class="tl-badge">Boundless: ${escapeHtml(m.boundlessRequestId.slice(0, 12))}...</a>`
-        : "";
-      addStep("Generando prueba", undefined, boundlessExtra, "active");
-    } else if (m.proofStatus === "pending") {
-      addStep("Generando prueba", undefined, "", "pending");
-    }
-
-    // On-chain settlement steps — always show as pending placeholders if not yet reached
-    if (m.settleTxHash) {
-      addStep(
-        "settle_match TX",
-        m.proofCompletedAt,
-        `<span class="tl-badge">Pura Vida Clash</span><a class="tl-link" href="${explorerTxUrl(m.settleTxHash)}" target="_blank" rel="noopener">Ver TX</a>`,
-      );
-      addStep(
-        "end_game TX",
-        m.proofCompletedAt,
-        `<span class="tl-badge">Game Hub</span><a class="tl-link" href="${explorerTxUrl(m.settleTxHash)}" target="_blank" rel="noopener">Ver TX</a>`,
-      );
-    } else if (m.proofStatus === "settled") {
-      addStep("settle_match TX", undefined, "", "done");
-      addStep("end_game TX", undefined, "", "done");
-    } else if (m.proofStatus === "verified") {
-      addStep("Falta liquidar", undefined, "", "active");
-      addStep("end_game TX", undefined, "", "pending");
-    } else {
-      // Proof not yet complete — show remaining steps as pending
-      addStep("Prueba verificada", undefined, "", "pending");
-      addStep("settle_match TX", undefined, "", "pending");
-      addStep("end_game TX", undefined, "", "pending");
-    }
-  }
-
-  // Proof details section
-  let proofHtml = "";
-  if (m.proofArtifacts && m.mode === "ranked") {
-    const { seal, journal, imageId } = m.proofArtifacts;
-    proofHtml = `
-      <div class="detail-section">
-        <h3>Detalle de la prueba</h3>
-        <div class="detail-proof-grid">
-          <div class="dpg-row"><span class="dpg-label">Image ID</span><span class="dpg-value">${imageId ? escapeHtml(imageId.slice(0, 16)) + "..." : "N/A"}</span></div>
-          <div class="dpg-row"><span class="dpg-label">Seal</span><span class="dpg-value">${seal.length / 2} bytes</span></div>
-          <div class="dpg-row"><span class="dpg-label">Journal</span><span class="dpg-value">${journal.length / 2} bytes</span></div>
-          <div class="dpg-row"><span class="dpg-label">Estado</span><span class="dpg-value"><span class="proof-badge ${m.proofStatus}">${escapeHtml(proofStatusLabel(m.proofStatus))}</span></span></div>
-        </div>
-      </div>
-    `;
-  }
+  const chainState = m.finishTxHash ? "done" : m.chainStatus === "pending" ? "active" : "pending";
+  addStep(
+    "finish_match en Stellar",
+    m.finishTxHash ? m.timestamp : undefined,
+    `<span class="chain-badge ${m.chainStatus}">${escapeHtml(chainStatusLabel(m.chainStatus))}</span>${m.finishTxHash ? txLink(m.finishTxHash) : ""}`,
+    chainState,
+  );
 
   // Contract links section
   let contractsHtml = "";
-  if (m.mode === "ranked" && m.contractAddress) {
+  if (m.contractAddress) {
     contractsHtml = `
       <div class="detail-section">
         <h3>Contratos</h3>
-        <div class="detail-proof-grid">
+        <div class="detail-grid">
           <div class="dpg-row"><span class="dpg-label">Juego</span><span class="dpg-value"><a href="${explorerContractUrl(m.contractAddress)}" target="_blank" rel="noopener">${truncateAddress(m.contractAddress)}</a></span></div>
-          <div class="dpg-row"><span class="dpg-label">Verifier</span><span class="dpg-value"><a href="${explorerContractUrl(m.verifierAddress!)}" target="_blank" rel="noopener">${truncateAddress(m.verifierAddress!)}</a></span></div>
           <div class="dpg-row"><span class="dpg-label">Game Hub</span><span class="dpg-value"><a href="${explorerContractUrl(m.gameHubAddress!)}" target="_blank" rel="noopener">${truncateAddress(m.gameHubAddress!)}</a></span></div>
         </div>
       </div>
@@ -214,7 +131,6 @@ export function renderMatchDetail(m: MatchRecord, container: HTMLElement, callba
       </div>
     </div>
 
-    ${proofHtml}
     ${contractsHtml}
     ${renderDataAvailability(m)}
 

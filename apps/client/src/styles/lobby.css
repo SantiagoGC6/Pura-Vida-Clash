@@ -347,25 +347,21 @@
   color: var(--pv-ink);
   margin-left: 8px;
 }
-.proof-badge {
+.chain-badge {
   font-size: 10px;
   padding: 2px 8px;
   border: 2px solid var(--pv-periwinkle);
   text-transform: uppercase;
 }
-.proof-badge.pending {
+.chain-badge.pending {
   color: var(--pv-ink);
   border-color: var(--pv-periwinkle);
 }
-.proof-badge.proving {
+.chain-badge.recorded {
   color: var(--pv-ink);
   border-color: var(--pv-cobalt);
 }
-.proof-badge.verified {
-  color: var(--pv-ink);
-  border-color: var(--pv-cobalt);
-}
-.proof-badge.settled {
+.chain-badge.failed {
   color: var(--pv-ink);
   border-color: var(--pv-periwinkle);
 }

@@ -1,12 +1,11 @@
 import { SmartAccountKit, IndexedDBStorage } from "smart-account-kit";
 import { STELLAR } from "@puravidaclash/config";
-import * as StellarSdk from "@stellar/stellar-sdk";
 
 const TESTNET_RPC = STELLAR.rpcUrl;
 const TESTNET_PASSPHRASE = STELLAR.passphrase;
 
 // Contract addresses (testnet). Set VITE_PURAVIDACLASH_CONTRACT after deploying your own contract.
-export const PURAVIDACLASH_CONTRACT: string = import.meta.env.VITE_PURAVIDACLASH_CONTRACT ?? "";
+export const PURAVIDACLASH_CONTRACT: string = import.meta.env.VITE_PURAVIDACLASH_CONTRACT || STELLAR.contract;
 
 // SAK configuration — set via Vite env vars
 const ACCOUNT_WASM_HASH = import.meta.env.VITE_ACCOUNT_WASM_HASH ?? "";
@@ -248,58 +247,4 @@ export async function disconnectWallet(): Promise<void> {
     }
   }
   window.dispatchEvent(new CustomEvent("walletChanged", { detail: { address: null } }));
-}
-
-// ── Contract helpers ───────────────────────────────────────────────────────
-
-async function callContract(method: string, args: StellarSdk.xdr.ScVal[]): Promise<string | null> {
-  if (!PURAVIDACLASH_CONTRACT) throw new Error("VITE_PURAVIDACLASH_CONTRACT is not configured");
-  if (!kit?.contractId) throw new Error("Wallet not connected");
-
-  const tx = await StellarSdk.contract.AssembledTransaction.build({
-    method,
-    args,
-    contractId: PURAVIDACLASH_CONTRACT,
-    networkPassphrase: TESTNET_PASSPHRASE,
-    rpcUrl: TESTNET_RPC,
-    publicKey: kit.contractId,
-    timeoutInSeconds: 60,
-    parseResultXdr: (result: StellarSdk.xdr.ScVal) => result,
-  });
-
-  const result = await kit.signAndSubmit(tx);
-  if (!result.success) {
-    throw new Error(`Transaction failed: ${result.error || "unknown"}`);
-  }
-  return result.hash ?? null;
-}
-
-export async function startMatch(
-  sessionId: number,
-  player1: string,
-  player2: string,
-  seedCommit: Uint8Array,
-): Promise<void> {
-  await callContract("start_match", [
-    StellarSdk.nativeToScVal(sessionId, { type: "u32" }),
-    StellarSdk.nativeToScVal(player1, { type: "address" }),
-    StellarSdk.nativeToScVal(player2, { type: "address" }),
-    StellarSdk.nativeToScVal(seedCommit, { type: "bytes" }),
-  ]);
-}
-
-export async function settleMatch(sessionId: number, seal: Uint8Array, journal: Uint8Array): Promise<string | null> {
-  return callContract("settle_match", [
-    StellarSdk.nativeToScVal(sessionId, { type: "u32" }),
-    StellarSdk.nativeToScVal(seal, { type: "bytes" }),
-    StellarSdk.nativeToScVal(journal, { type: "bytes" }),
-  ]);
-}
-
-/** SHA-256 hash of a u32 seed (LE bytes) — matches the Rust prover's hash_seed(). */
-export async function hashSeed(seed: number): Promise<Uint8Array> {
-  const buf = new ArrayBuffer(4);
-  new DataView(buf).setUint32(0, seed, true); // little-endian
-  const digest = await crypto.subtle.digest("SHA-256", buf);
-  return new Uint8Array(digest);
 }

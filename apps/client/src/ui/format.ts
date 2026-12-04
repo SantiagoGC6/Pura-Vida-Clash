@@ -1,9 +1,5 @@
 /** Pure formatting utilities for display. No DOM access, no side effects. */
 
-import { STELLAR } from "@puravidaclash/config";
-
-export const GUEST_IMAGE_ID: string = STELLAR.guestImageId;
-
 export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -52,19 +48,17 @@ export function explorerContractUrl(addr: string): string {
   return `https://stellar.expert/explorer/testnet/contract/${encodeURIComponent(addr)}`;
 }
 
-export function proofStatusLabel(status: string): string {
+/** Label for a match's on-chain record. */
+export function chainStatusLabel(status: string): string {
   switch (status) {
-    case "none":
-      return "Casual";
     case "pending":
-    case "proving":
-      return "Generando prueba";
-    case "verified":
-      return "Prueba verificada";
-    case "settled":
-      return "Liquidada";
+      return "Registrando";
+    case "recorded":
+      return "En Stellar";
+    case "failed":
+      return "Sin registrar";
     default:
-      return status;
+      return "Local";
   }
 }
 

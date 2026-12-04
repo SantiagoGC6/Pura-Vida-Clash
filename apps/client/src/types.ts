@@ -12,22 +12,17 @@ export interface MatchRecord {
   winner: number;
   scores: [number, number];
   timestamp: number;
-  proofStatus: "none" | "pending" | "proving" | "verified" | "settled";
+  /** On-chain record: none (not sent), pending (being written), recorded, failed. */
+  chainStatus: "none" | "pending" | "recorded" | "failed";
   roomId: string;
   mode?: GameMode;
   matchStartTime?: number;
-  proofRequestedAt?: number;
-  proofCompletedAt?: number;
-  proofSource?: string;
+  transcriptHash?: string;
   startTxHash?: string;
-  settleTxHash?: string;
-  proofArtifacts?: { seal: string; journal: string; imageId: string };
+  finishTxHash?: string;
   contractAddress?: string;
-  verifierAddress?: string;
   gameHubAddress?: string;
   transcriptCid?: string;
-  boundlessRequestId?: string;
-  boundlessTxHash?: string;
   sessionId?: number;
   _regionUrl?: string; // client-side: which region server this match came from
   _regionId?: string;

@@ -17,7 +17,7 @@ export interface WalletControllerDeps {
   walletRegisterBtn: HTMLButtonElement;
   modeRankedBtn: HTMLButtonElement;
   lobbyStatus: HTMLDivElement;
-  matchHistoryList: HTMLDivElement; // for disabling settle buttons during settlement
+  matchHistoryList: HTMLDivElement;
   // Callbacks
   setMode: (mode: GameMode) => void;
   renderRoomList: () => void;
