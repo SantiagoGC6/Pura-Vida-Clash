@@ -50,8 +50,5 @@ new-test-transcript.json
 assets/
 scripts/process-guns.ts
 plan.md
-claude-audit.md
-codex-audit.md
 services/server/data/
-CLAUDE.md
 services/server/public/
