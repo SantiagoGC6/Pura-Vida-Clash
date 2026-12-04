@@ -14,8 +14,7 @@ try {
 
 const RPC_URL = process.env.SOROBAN_RPC_URL || STELLAR.rpcUrl;
 const NETWORK_PASSPHRASE = STELLAR.passphrase;
-export const PURAVIDACLASH_CONTRACT = process.env.PURAVIDACLASH_CONTRACT || "";
-export const VERIFIER_CONTRACT = process.env.VERIFIER_CONTRACT || STELLAR.verifier;
+export const PURAVIDACLASH_CONTRACT = process.env.PURAVIDACLASH_CONTRACT || STELLAR.contract;
 export const GAME_HUB_CONTRACT = process.env.GAME_HUB_CONTRACT || STELLAR.gameHub;
 const ADMIN_SECRET = process.env.STELLAR_ADMIN_SECRET;
 
@@ -90,48 +89,91 @@ async function submitTx(
   return sendResult.hash;
 }
 
-/** Call start_match on the Pura Vida Clash Soroban contract. Fire-and-forget safe. */
-export async function startMatchOnChain(
-  sessionId: number,
-  player1: string,
-  player2: string,
-  seedCommit: Uint8Array,
-): Promise<string | null> {
+export interface ChainMatchStart {
+  sessionId: number;
+  mode: "casual" | "ranked";
+  player1: string;
+  player2: string;
+  /** Stellar addresses; empty for guests and bots */
+  wallet1: string;
+  wallet2: string;
+  vsBot: boolean;
+}
+
+/** Soroban `Option<Address>`: void when absent. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic SDK ScVal
+function optionalAddress(addr: string): any {
+  const valid = StellarSdk.StrKey.isValidEd25519PublicKey(addr) || StellarSdk.StrKey.isValidContract(addr);
+  if (!addr || !valid) {
+    return StellarSdk.xdr.ScVal.scvVoid();
+  }
+  return StellarSdk.nativeToScVal(addr, { type: "address" });
+}
+
+/** Names are stored on-chain as Soroban strings; keep them short and printable. */
+function chainName(name: string): string {
+  return (name || "?").slice(0, 32);
+}
+
+/** Open a match on-chain (start_match). Returns the tx hash, or null if disabled or failed. */
+export async function startMatchOnChain(m: ChainMatchStart): Promise<string | null> {
   if (!StellarSdk) return null;
   try {
     return await submitTx("start_match", [
-      StellarSdk.nativeToScVal(sessionId, { type: "u32" }),
-      StellarSdk.nativeToScVal(player1, { type: "address" }),
-      StellarSdk.nativeToScVal(player2, { type: "address" }),
-      StellarSdk.nativeToScVal(Buffer.from(seedCommit), { type: "bytes" }),
+      StellarSdk.nativeToScVal(m.sessionId, { type: "u32" }),
+      StellarSdk.nativeToScVal(m.mode, { type: "symbol" }),
+      StellarSdk.nativeToScVal(chainName(m.player1), { type: "string" }),
+      StellarSdk.nativeToScVal(chainName(m.player2), { type: "string" }),
+      optionalAddress(m.wallet1),
+      optionalAddress(m.wallet2),
+      StellarSdk.nativeToScVal(m.vsBot, { type: "bool" }),
     ]);
   } catch (err) {
-    log.error("startMatchOnChain failed", { error: (err as Error).message });
+    log.error("startMatchOnChain failed", { sessionId: m.sessionId, error: (err as Error).message });
     return null;
   }
 }
 
-/** Call settle_match on the Pura Vida Clash Soroban contract. */
-export async function settleMatchOnChain(
+/** Close a match on-chain with its result (finish_match). */
+export async function finishMatchOnChain(
   sessionId: number,
-  seal: Uint8Array,
-  journal: Uint8Array,
+  winner: number,
+  scores: [number, number],
+  transcriptHash: Uint8Array,
 ): Promise<string | null> {
   if (!StellarSdk) return null;
   try {
-    return await submitTx("settle_match", [
+    return await submitTx("finish_match", [
       StellarSdk.nativeToScVal(sessionId, { type: "u32" }),
-      StellarSdk.nativeToScVal(Buffer.from(seal), { type: "bytes" }),
-      StellarSdk.nativeToScVal(Buffer.from(journal), { type: "bytes" }),
+      StellarSdk.nativeToScVal(winner, { type: "u32" }),
+      StellarSdk.nativeToScVal(scores[0], { type: "u32" }),
+      StellarSdk.nativeToScVal(scores[1], { type: "u32" }),
+      StellarSdk.nativeToScVal(Buffer.from(transcriptHash), { type: "bytes" }),
     ]);
   } catch (err) {
-    log.error("settleMatchOnChain failed", { error: (err as Error).message });
+    log.error("finishMatchOnChain failed", { sessionId, error: (err as Error).message });
     return null;
   }
 }
 
+/** Remove a match that never got a result (abandoned). */
+export async function cancelMatchOnChain(sessionId: number): Promise<string | null> {
+  if (!StellarSdk) return null;
+  try {
+    return await submitTx("cancel_match", [StellarSdk.nativeToScVal(sessionId, { type: "u32" })]);
+  } catch (err) {
+    log.error("cancelMatchOnChain failed", { sessionId, error: (err as Error).message });
+    return null;
+  }
+}
+
+/** Whether on-chain recording is configured (admin key + contract). */
+export function onChainEnabled(): boolean {
+  return !!StellarSdk && !!ADMIN_SECRET && !!PURAVIDACLASH_CONTRACT;
+}
+
 // All contracts whose instance + WASM TTL we keep alive
-const CONTRACTS_TO_EXTEND = [PURAVIDACLASH_CONTRACT, VERIFIER_CONTRACT, GAME_HUB_CONTRACT];
+const CONTRACTS_TO_EXTEND = [PURAVIDACLASH_CONTRACT, GAME_HUB_CONTRACT];
 
 const EXTEND_TTL_LEDGERS = 518_400; // ~30 days
 
@@ -206,52 +248,5 @@ export async function extendContractTtls(): Promise<void> {
     } catch (err) {
       log.error("TTL extend error", { contract: contractId, error: (err as Error).message });
     }
-  }
-}
-
-/** Verify a Stellar transaction hash is successful on-chain. */
-export async function verifyTxOnChain(txHash: string): Promise<boolean> {
-  if (!StellarSdk) return false;
-  try {
-    const server = new StellarSdk.rpc.Server(RPC_URL);
-    const response = await server.getTransaction(txHash);
-    return response.status === "SUCCESS";
-  } catch {
-    return false;
-  }
-}
-
-/** Verify a settle tx hash actually called settle_match on our contract for the given sessionId.
- *  Parses the transaction envelope to confirm contract address and session ID argument. */
-export async function verifySettleTxOnChain(txHash: string, sessionId: number): Promise<boolean> {
-  if (!StellarSdk) return false;
-  try {
-    const server = new StellarSdk.rpc.Server(RPC_URL);
-    const response = await server.getTransaction(txHash);
-    if (response.status !== "SUCCESS") return false;
-    // Parse the transaction envelope to verify the invoked contract and session ID
-    try {
-      const envelope = StellarSdk.xdr.TransactionEnvelope.fromXDR(response.envelopeXdr, "base64");
-      const ops = envelope.tx().operations();
-      for (const op of ops) {
-        if (op.body().switch().name !== "invokeHostFunction") continue;
-        const hostFn = op.body().invokeHostFunctionOp().hostFunction();
-        if (hostFn.switch().name !== "hostFunctionTypeInvokeContract") continue;
-        const args = hostFn.invokeContract();
-        const contractId = StellarSdk.StrKey.encodeContract(args.contractAddress().contractId());
-        if (contractId !== PURAVIDACLASH_CONTRACT) continue;
-        if (args.functionName().toString() !== "settle_match") continue;
-        const invokeArgs = args.args();
-        if (invokeArgs.length > 0 && Number(StellarSdk.scValToNative(invokeArgs[0])) === sessionId) {
-          return true;
-        }
-      }
-      return false;
-    } catch {
-      // Envelope parsing failed — fall back to just checking tx success
-      return true;
-    }
-  } catch {
-    return false;
   }
 }
